@@ -125,9 +125,15 @@ def foldery_z_numerem(numer: str, rok: int) -> tuple[list[Path], list[str]]:
     trafienia: list[Path] = []
     niesprawdzone: list[str] = []
     sprawdzone: set[Path] = set()
+    zapisane = ustawienia.wczytaj().get("sciezki") or {}
     for konto in KONTA:
         ustawiony = dla(konto, rok)[KLUCZ_FOLDERU]
-        if not ustawiony:
+        # Stary, pojedynczy klucz folderu (wpis 2026) to folder właściciela
+        # komputera - u pozostałych kont nie liczy się jako sprawdzenie.
+        jawny = any(
+            ((zapisane.get(w) or {}).get(str(rok)) or {}).get(KLUCZ_FOLDERU) for w in (konto, WSZYSTKIE)
+        )
+        if not ustawiony or (not jawny and konto != konto_uzytkownika()):
             niesprawdzone.append(konto)
             continue
         folder = Path(ustawiony)

@@ -284,3 +284,10 @@ def test_reguly_nazw_kampanii():
     assert nazwa_kampanii("LEGO_City_In-App", "LEGO", "", "Rewarded KIDS") == "LEGO_City_In-App"
     assert nazwa_kampanii("Lody_REWARDED", "Colian", "Hellena", "Rewarded KIDS") == "Lody_REWARDED"
     assert nazwa_kampanii("Zażółć ’Gęślą’", "Colian") == "Zazolc Gesla"
+
+
+def test_stary_pojedynczy_folder_nie_udaje_sprawdzenia_cudzych_kont(srodowisko):
+    tmp, _ = srodowisko
+    ustawienia.zapisz(sciezki={}, folder_eksportu=str(tmp / "Zlecenia" / "Igor_Zlecenia" / "2026"))
+    trafienia, niesprawdzone = sciezki.foldery_z_numerem("K/2026/001", 2026)
+    assert trafienia == [] and niesprawdzone == KONTA[1:]
