@@ -60,7 +60,8 @@ jobs:
           # Tablica, nie zwykła zmienna: nazwa APK ma spację ("Generator Zlecen.apk").
           mapfile -d '' pliki < <(find artefakty -type f \( -name '*.zip' -o -name '*.apk' \) -print0)
           printf '%s\n' "${pliki[@]}"
-          for wzorzec in windows macos '.apk'; do
+          # APK jest opcjonalny; bez paczki Windows ALBO macOS nie publikujemy.
+          for wzorzec in windows macos; do
             printf '%s\n' "${pliki[@]}" | grep -qi "$wzorzec" || { echo "Brak artefaktu: $wzorzec"; exit 1; }
           done
           gh release create "$TAG" "${pliki[@]}" \

@@ -15,6 +15,7 @@ def _izolacja(tmp_path, monkeypatch):
         ws.append([f"K/2026/{i:03d}", None, None, None, None, f"S/2026/{i:03d}", None, None, None])
     plik = tmp_path / "Numery_zlecen_2026.xlsx"
     wb.save(plik)
+    (tmp_path / "zlecenia").mkdir()
     ustawienia.zapisz(
         sciezka_numery_zlecen=str(plik),
         folder_eksportu=str(tmp_path / "zlecenia"),
@@ -50,7 +51,7 @@ def test_podglad_nic_nie_rezerwuje(tmp_path):
     assert wynik["podsumowanie"]["liczba_total"] == 200000  # 5200 / 26 * 1000
     assert wynik["podsumowanie"]["account_manager"] == "Igor Samul"  # domyślny z Ustawień
     # numer nadal wolny
-    assert numeracja.zarezerwuj_numer("Sp. k.") == "K/2026/001"
+    assert numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026) == "K/2026/001"
 
 
 def test_podglad_zbiera_bledy_zamiast_wybuchac():
@@ -76,13 +77,13 @@ def test_wystaw_nadaje_numer_i_generuje_pliki(tmp_path):
     assert all(p.startswith(str(eksport_nazwy.folder_zlecenia("K/2026/001"))) for p in wynik["pliki"])
     assert len(wynik["wiersze_do_pliku_kampanii"]) == 1
     # numer faktycznie zajęty w pliku
-    assert numeracja.zarezerwuj_numer("Sp. k.") == "K/2026/002"
+    assert numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026) == "K/2026/002"
 
 
 def test_wystaw_z_bledami_nie_zajmuje_numeru():
     wynik = wystawianie.wystaw(_dane(klient=""))
     assert wynik["ok"] is False
-    assert numeracja.zarezerwuj_numer("Sp. k.") == "K/2026/001"
+    assert numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026) == "K/2026/001"
 
 
 def test_wystaw_zwalnia_numer_gdy_generowanie_sie_nie_uda(monkeypatch):
@@ -92,7 +93,7 @@ def test_wystaw_zwalnia_numer_gdy_generowanie_sie_nie_uda(monkeypatch):
     monkeypatch.setattr(wystawianie, "generuj_xlsx", pada)
     wynik = wystawianie.wystaw(_dane())
     assert wynik["ok"] is False and wynik["numer_zwolniony"] is True
-    assert numeracja.zarezerwuj_numer("Sp. k.") == "K/2026/001"
+    assert numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026) == "K/2026/001"
 
 
 def test_wystaw_z_podanym_numerem_rezerwuje_go_w_rejestrze(_izolacja):
@@ -104,7 +105,7 @@ def test_wystaw_z_podanym_numerem_rezerwuje_go_w_rejestrze(_izolacja):
     ws = openpyxl.load_workbook(_izolacja)["Numery zleceń"]
     assert ws["B4"].value == "zajete" and ws["D4"].value == "Igor Samul"
     # pierwszy wolny numer nadal 001 - podany ręcznie 003 jest już zajęty
-    assert numeracja.zarezerwuj_numer("Sp. k.") == "K/2026/001"
+    assert numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026) == "K/2026/001"
 
 
 def test_wystaw_ponownie_wlasny_numer_przechodzi_i_nie_oddaje_go_przy_bledzie(monkeypatch):
@@ -117,8 +118,8 @@ def test_wystaw_ponownie_wlasny_numer_przechodzi_i_nie_oddaje_go_przy_bledzie(mo
     wynik = wystawianie.wystaw(_dane(nr_zlecenia="K/2026/002", dane_traffic=False))
     assert wynik["ok"] is False and wynik["numer_zwolniony"] is False
     # numer wystawiony wcześniej zostaje zajęty: następny wolny to 001, potem 003
-    assert numeracja.zarezerwuj_numer("Sp. k.") == "K/2026/001"
-    assert numeracja.zarezerwuj_numer("Sp. k.") == "K/2026/003"
+    assert numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026) == "K/2026/001"
+    assert numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026) == "K/2026/003"
 
 
 def test_wystaw_numer_zajety_przez_kogos_innego_konczy_sie_bledem_bez_plikow(tmp_path, _izolacja):
@@ -130,7 +131,7 @@ def test_wystaw_numer_zajety_przez_kogos_innego_konczy_sie_bledem_bez_plikow(tmp
     wynik = wystawianie.wystaw(_dane(nr_zlecenia="K/2026/002", dane_traffic=False))
     assert wynik["ok"] is False
     assert "Agnieszka Kraińska" in " ".join(wynik["bledy"])
-    assert not (tmp_path / "zlecenia").exists()
+    assert list((tmp_path / "zlecenia").iterdir()) == []
 
 
 def test_wystaw_numer_spoza_rejestru_konczy_sie_bledem():

@@ -8,6 +8,7 @@ from datetime import date
 
 from app.models.podmiot import DanePodmiotu, SpolkaMediafarm
 from app.models.zlecenie import Zlecenie
+from app.services import nazwy_kampanii
 from app.services.kalkulacje import etykieta_liczby
 from app.services.lookup_podmiotu import formatuj_telefon
 
@@ -48,23 +49,12 @@ class LiniaPodpisu:
 Wiersz = Naglowek | NaglowekZIdentyfikatorem | Pozycja | Tekst | LiniaPodpisu
 
 
-# Podmiany nazwy formatu reklamowego wyłącznie NA ZLECENIU dla klienta (pole
-# 4.4; xlsx i PDF) - Dane Traffic i pliki wydawców dalej dostają prawdziwy
-# format. Klient dopasowywany po fragmencie nazwy (bez względu na wielkość
-# liter), format po początku nazwy.
-REGULY_FORMATU_NA_ZLECENIU = [
-    {"klient": "lego", "target": "KIDS", "format_prefiks": "Rewarded", "tekst": "In-App Video Mobile"},
-]
-
-
 def format_na_zleceniu(pola) -> str:
-    for regula in REGULY_FORMATU_NA_ZLECENIU:
-        if (
-            regula["klient"] in (pola.klient or "").casefold()
-            and (pola.target or "").upper() == regula["target"]
-            and (pola.format_reklamowy or "").startswith(regula["format_prefiks"])
-        ):
-            return regula["tekst"]
+    """Nazwa formatu wyłącznie NA ZLECENIU dla klienta (pole 4.4; xlsx i PDF) -
+    Dane Traffic i pliki wydawców dalej dostają prawdziwy format."""
+    regula = nazwy_kampanii.regula_dla(pola.klient, pola.brand)
+    if regula and (pola.format_reklamowy or "").startswith(regula["format_prefiks"]):
+        return regula.get("format_na_zleceniu") or regula["nazwa"]
     return pola.format_reklamowy
 
 
@@ -158,4 +148,11 @@ def zbuduj_layout(
             else w
             for w in wiersze
         ]
+    # Ostatnie sito: słowo zakazane u tego klienta nie przechodzi też przez
+    # pola wpisane ręcznie (uwagi, ołówek).
+    regula = nazwy_kampanii.regula_dla(pola.klient, pola.brand)
+    if regula:
+        for w in wiersze:
+            if isinstance(w, Pozycja):
+                w.wartosc = nazwy_kampanii.bez_slowa(str(w.wartosc or ""), regula)
     return wiersze

@@ -35,7 +35,7 @@ CENNIK_TESTOWY = {
 }
 
 
-def _zbuduj_plik_numery(tmp_path, ile=50):
+def _zbuduj_plik_numery(tmp_path, ile=100):
     """Kopia struktury Numery_zlecen_2026.xlsx z komplet wolnych numerów -
     krok2 rezerwuje numer naprawdę (zapisuje na dysk), więc testy potrzebują
     własnego pliku zamiast dotykania prawdziwego rejestru."""
@@ -94,7 +94,7 @@ class FakeKreator:
     def idz_do_kroku(self, krok):
         self.stan.krok = krok
 
-    def pokaz_blad(self, bledy):
+    def pokaz_blad(self, bledy, tytul=None):
         self.bledy_pokazane.append(bledy)
 
     def pokaz_ustawienia(self):
@@ -701,14 +701,10 @@ def test_krok2_formularz_dalej_uzywa_aktualnego_stanu_a_nie_zamrozonego():
     stan = StanKreatora(account_manager="Igor Samul", podmiot_realizujacy="Sp. k.", tryb_danych="formularz")
     kreator = FakeKreator(stan)
 
-    kontrolka = krok2_dane_kampanii.buduj(kreator)  # zbudowany na PUSTYM stanie - rezerwuje nr_zlecenia
+    kontrolka = krok2_dane_kampanii.buduj(kreator)  # zbudowany na PUSTYM stanie
 
     for pole, wartosc in PELNY_STAN.items():
-        # nr_zlecenia zostaje tym faktycznie zarezerwowanym powyżej - inaczej
-        # rozjazd z nr_zlecenia_automatyczny wywołałby dialog ostrzeżenia o
-        # numerze, co nie jest tym, co ten test sprawdza (patrz osobne testy
-        # test_krok2_formularz_dalej_numer_*).
-        if pole in ("account_manager", "podmiot_realizujacy", "nr_zlecenia"):
+        if pole in ("account_manager", "podmiot_realizujacy"):
             continue
         setattr(stan, pole, wartosc)
 
@@ -752,106 +748,15 @@ def test_krok2_formularz_dalej_z_brandem_nie_pokazuje_ostrzezenia():
     assert stan.krok == 3
 
 
-def _stan_z_zarezerwowanym_numerem_i_reszta_wypelniona() -> tuple[StanKreatora, "FakeKreator", ft.Control]:
+def _stan_z_wypelnionym_krokiem2() -> tuple[StanKreatora, "FakeKreator", ft.Control]:
     stan = StanKreatora(krok=2, account_manager="Igor Samul", podmiot_realizujacy="Sp. k.", tryb_danych="formularz")
     kreator = FakeKreator(stan)
-    kontrolka = krok2_dane_kampanii.buduj(kreator)  # rezerwuje nr_zlecenia_automatyczny naprawdę
+    kontrolka = krok2_dane_kampanii.buduj(kreator)
     for pole, wartosc in PELNY_STAN.items():
         if pole in ("account_manager", "podmiot_realizujacy", "nr_zlecenia"):
             continue
         setattr(stan, pole, wartosc)
     return stan, kreator, kontrolka
-
-
-def test_krok2_formularz_dalej_numer_rozny_od_automatycznego_pokazuje_ostrzezenie():
-    stan, kreator, kontrolka = _stan_z_zarezerwowanym_numerem_i_reszta_wypelniona()
-    numer_auto = stan.nr_zlecenia_automatyczny
-    assert numer_auto is not None
-    stan.nr_zlecenia = "K/2026/999"  # inny niż automatycznie pobrany
-
-    _znajdz_przez_tekst(kontrolka, ft.FilledButton, "Dalej").on_click(None)
-
-    assert stan.krok == 2  # nie przeskoczyło - czeka na decyzję
-    assert kreator.page.dialog is not None
-    tresc = kreator.page.dialog.content.value
-    assert numer_auto in tresc
-    assert "K/2026/999" in tresc
-
-
-def test_krok2_formularz_dalej_numer_ten_sam_nie_pokazuje_ostrzezenia():
-    stan, kreator, kontrolka = _stan_z_zarezerwowanym_numerem_i_reszta_wypelniona()
-    # nr_zlecenia zostaje niezmienione (== nr_zlecenia_automatyczny)
-
-    _znajdz_przez_tekst(kontrolka, ft.FilledButton, "Dalej").on_click(None)
-
-    assert kreator.page.dialog is None
-    assert stan.krok == 3
-
-
-def test_krok2_formularz_numer_popraw_na_automatyczny_przywraca_numer():
-    stan, kreator, kontrolka = _stan_z_zarezerwowanym_numerem_i_reszta_wypelniona()
-    numer_auto = stan.nr_zlecenia_automatyczny
-    stan.nr_zlecenia = "K/2026/999"
-
-    _znajdz_przez_tekst(kontrolka, ft.FilledButton, "Dalej").on_click(None)
-    przycisk = _znajdz_przez_tekst(kreator.page.dialog, ft.TextButton, f"Popraw na automatyczny ({numer_auto})")
-    assert przycisk is not None
-    przycisk.on_click(None)
-
-    assert stan.nr_zlecenia == numer_auto
-    assert stan.krok == 3
-    assert kreator.page.dialog is None
-
-
-def test_krok2_formularz_numer_zachowaj_wpisany_zwalnia_automatyczny_w_pliku():
-    stan, kreator, kontrolka = _stan_z_zarezerwowanym_numerem_i_reszta_wypelniona()
-    numer_auto = stan.nr_zlecenia_automatyczny
-    stan.nr_zlecenia = "K/2026/999"
-
-    _znajdz_przez_tekst(kontrolka, ft.FilledButton, "Dalej").on_click(None)
-    przycisk = _znajdz_przez_tekst(kreator.page.dialog, ft.FilledButton, "Zachowaj wpisany (K/2026/999)")
-    assert przycisk is not None
-    przycisk.on_click(None)
-
-    assert stan.nr_zlecenia == "K/2026/999"
-    assert stan.krok == 3
-    assert kreator.page.dialog is None
-
-    # Rezerwacja automatycznego numeru w pliku ma zostać wyczyszczona.
-    sciezka = ustawienia.wczytaj()["sciezka_numery_zlecen"]
-    ws = openpyxl.load_workbook(sciezka)["Numery zleceń"]
-    for r in range(2, ws.max_row + 1):
-        if ws[f"A{r}"].value == numer_auto:
-            assert ws[f"B{r}"].value is None
-            assert ws[f"C{r}"].value is None
-            assert ws[f"D{r}"].value is None
-            break
-    else:
-        raise AssertionError(f"nie znaleziono wiersza numeru {numer_auto}")
-
-
-def test_krok2_brak_pliku_numerow_pozwala_wpisac_numer_recznie():
-    """Na telefonie (albo gdy plik z numerami jest chwilowo niedostępny) brak
-    skonfigurowanej ścieżki nie może być ślepym zaułkiem - musi dać się
-    wpisać numer ręcznie i przejść dalej."""
-    ustawienia.zapisz(sciezka_numery_zlecen=str(ustawienia.wczytaj()["sciezka_numery_zlecen"]) + "_brak.xlsx")
-
-    stan = StanKreatora(account_manager="Igor Samul", podmiot_realizujacy="Sp. k.")
-    kreator = FakeKreator(stan)
-    kontrolka = krok2_dane_kampanii.buduj(kreator)
-
-    pole = _znajdz_pole_tekstowe_po_etykiecie(kontrolka, "Numer zlecenia (wpisany ręcznie)")
-    przycisk = _znajdz_przez_tekst(kontrolka, ft.FilledButton, "Użyj tego numeru")
-    assert pole is not None
-    assert przycisk is not None
-
-    pole.value = "K/2026/500"
-    przycisk.on_click(None)
-
-    assert stan.nr_zlecenia == "K/2026/500"
-    assert stan.nr_zlecenia_automatyczny is None
-    assert stan.numer_automatyczny_aktywny is False
-    assert kreator.liczba_odswiezen == 1
 
 
 def test_krok2_wklej_bez_konfliktu_przechodzi_do_formularza_do_uzupelnienia_brandu():

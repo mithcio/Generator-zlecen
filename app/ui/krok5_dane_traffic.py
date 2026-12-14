@@ -4,10 +4,11 @@ import flet as ft
 
 from app.models.dane_traffic import DaneTraffic
 from app.services import cennik, generator_wydawcy
+from app.services import numeracja, sciezki
 from app.services.eksport_nazwy import folder_zlecenia, nazwa_pliku_dane_traffic
 from app.services.generator_dane_traffic import BladListyAplikacji, generuj_dane_traffic, wczytaj_liste_aplikacji
 from app.services.kalkulacje import MIESIACE_PL, etykieta_liczby, liczba_dla_okresu
-from app.ui.krok4_podglad import dane_pomocnicze, zbuduj_zlecenie
+from app.ui.krok4_podglad import dane_pomocnicze, przydziel_numer, zbuduj_zlecenie, zwolnij_po_bledzie
 from app.ui.pola_pomocnicze import lista_bledow, naglowek_kroku, pole_dropdown_zamkniety, pole_tekstowe
 from app.ui.stan import LICZBA_KROKOW, StanKreatora
 
@@ -50,11 +51,18 @@ def buduj(kreator) -> ft.Control:
         dane_traffic = DaneTraffic(
             uwagi_traffic=stan.uwagi_traffic, link_spot=stan.link_spot, link_kody=stan.link_kody,
         )
-        folder = folder_zlecenia(stan.nr_zlecenia)
-        nazwa_pliku = nazwa_pliku_dane_traffic(stan.klient, stan.brand, stan.nr_zlecenia)
         try:
-            sciezka = generuj_dane_traffic(zlecenie, dane_traffic, folder / f"{nazwa_pliku}.xlsx", stan.lista_aplikacji)
-        except OSError as err:
+            zarezerwowano = przydziel_numer(stan)
+        except (numeracja.BladNumeracji, sciezki.BladSciezek) as err:
+            kreator.pokaz_blad([str(err)])
+            return
+        gotowe, _ = zbuduj_zlecenie(stan)
+        try:
+            folder = folder_zlecenia(stan.nr_zlecenia, stan.account_manager)
+            nazwa_pliku = nazwa_pliku_dane_traffic(stan.nr_zlecenia, gotowe.pola.nazwa_kampanii)
+            sciezka = generuj_dane_traffic(gotowe, dane_traffic, folder / f"{nazwa_pliku}.xlsx", stan.lista_aplikacji)
+        except (OSError, sciezki.BladSciezek) as err:
+            zwolnij_po_bledzie(stan, zarezerwowano)
             kreator.pokaz_blad([f"Nie udało się zapisać pliku: {err}"])
             return
         stan.ostatnia_sciezka_dane_traffic = str(sciezka)
@@ -68,11 +76,11 @@ def buduj(kreator) -> ft.Control:
             try:
                 if stan.wydawca_zewnetrzny == "POKI":
                     sciezka_wydawcy = generator_wydawcy.generuj_poki(
-                        zlecenie, spolka, kontakt, folder, stan.poki_placement
+                        gotowe, spolka, kontakt, folder, stan.poki_placement
                     )
                 else:
                     sciezka_wydawcy = generator_wydawcy.GENERATORY[stan.wydawca_zewnetrzny](
-                        zlecenie, spolka, kontakt, folder
+                        gotowe, spolka, kontakt, folder
                     )
             except (OSError, generator_wydawcy.BladSzablonuWydawcy, cennik.BladCennika) as err:
                 kreator.pokaz_blad([f"Dane Traffic zapisane, ale nie udało się zapisać pliku dla {stan.wydawca_zewnetrzny}: {err}"])

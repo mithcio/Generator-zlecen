@@ -1,12 +1,13 @@
 """Ustawienia aplikacji trwałe między sesjami (panel Ustawienia, ikona koła
-zębatego w prawym górnym rogu): ścieżka do pliku Numery_zlecen_2026.xlsx,
-domyślny account manager, folder zapisu wygenerowanych zleceń.
+zębatego w prawym górnym rogu): rejestry numerów i foldery zleceń (osobno dla
+konta i roku, patrz sciezki.py), domyślny account manager itd.
 
 W przeciwieństwie do app/data/*.json (dane wsadowe generowane
 app/services/export_seed_data.py) ten plik jest jedynym, który edytuje
 bezpośrednio użytkownik przez UI — stąd nie ma go w .gitignore razem z
 resztą wrażliwych danych, ale i tak nie trafia do repo (ścieżki są
 specyficzne dla maszyny)."""
+import copy
 import json
 from pathlib import Path
 
@@ -16,8 +17,8 @@ from app.services.lokalizacje import czy_spakowana_appka, katalog_danych_uzytkow
 def _katalog_ustawien() -> Path:
     """W spakowanej appce app/data/ żyje w tymczasowym folderze
     rozpakowywanym na nowo przy każdym starcie — zapis tam zniknąłby przy
-    następnym uruchomieniu. Ustawienia (ścieżka do Numery_zlecen_2026.xlsx
-    i inne) muszą przetrwać między sesjami, więc w wersji spakowanej trafiają
+    następnym uruchomieniu. Ustawienia (ścieżki do rejestrów numerów i
+    inne) muszą przetrwać między sesjami, więc w wersji spakowanej trafiają
     do trwałego folderu danych użytkownika (patrz lokalizacje.py); w wersji
     uruchamianej z kodu źródłowego zostają jak dotąd w app/data/, żeby nie
     zaskakiwać podczas developmentu."""
@@ -51,6 +52,9 @@ DOMYSLNE = {
     # przyzwyczajenia w zespole, nie ma jednej poprawnej konwencji.
     # "agencja" (Dom Mediowy) - dotychczasowe, domyślne zachowanie.
     "klient_bezposredni_pole": "agencja",
+    # {konto: {"2027": {"sciezka_numery_zlecen": ..., "folder_eksportu": ...}}}
+    # - patrz app/services/sciezki.py. Dwa klucze na górze to wpis dla 2026.
+    "sciezki": {},
 }
 
 
@@ -62,10 +66,10 @@ def plik_ustawien() -> str:
 
 def wczytaj() -> dict:
     if not DATA_PLIK.exists():
-        return dict(DOMYSLNE)
+        return copy.deepcopy(DOMYSLNE)
     with open(DATA_PLIK, encoding="utf-8") as f:
         zapisane = json.load(f)
-    return {**DOMYSLNE, **zapisane}
+    return {**copy.deepcopy(DOMYSLNE), **zapisane}
 
 
 def zapisz(**zmiany) -> dict:

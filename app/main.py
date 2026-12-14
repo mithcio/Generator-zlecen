@@ -68,44 +68,15 @@ elif sys.stdout is None or sys.stderr is None:
 
 import flet as ft
 
-from app.services import ustawienia
-from app.services.export_seed_data import (
-    export_cennik_wydawcow,
-    export_klienci_agencyjni,
-    export_podmioty,
-    export_terminy_platnosci_klientow,
-)
+from app.services import odswiezanie
 from app.ui.kreator import Kreator
 
 
 def odswiez_baze_klientow() -> None:
-    """Etap testowy: baza klientów (Numery_zlecen_2026.xlsx) zmienia się
-    często, a akanci nie mają się uczyć żadnej komendy odświeżania - więc
-    przy każdym starcie aplikacji po cichu przeliczamy ją na nowo ze
-    źródłowego pliku zamiast czekać na ręczne uruchomienie
-    export_seed_data.py. Błąd (plik zajęty w Excelu, brak pliku, zła
-    struktura zakładki) nie blokuje startu - aplikacja po prostu działa na
-    ostatnio zapisanym app/data/*.json. Ścieżka do pliku - jeśli ustawiona w
-    Ustawieniach (ikona koła zębatego) - bierze pierwszeństwo nad domyślną
-    kopią w źródła/."""
-    try:
-        sciezka = ustawienia.wczytaj().get("sciezka_numery_zlecen")
-        # W spakowanej appce czytniki (lookup_podmiotu, cennik) patrzą NAJPIERW
-        # do folderu danych użytkownika, a app/data/ leży wewnątrz instalki
-        # (tymczasowy albo tylko do odczytu) - zapis tam nie dociera do
-        # czytników, a stary podmioty.json z folderu użytkownika wygrywa w
-        # nieskończoność. Dlatego tu piszemy w to samo miejsce, z którego
-        # appka czyta. W wersji z kodu zostaje app/data/ (None).
-        katalog = None
-        if czy_spakowana_appka():
-            katalog = katalog_danych_uzytkownika()
-            katalog.mkdir(parents=True, exist_ok=True)
-        export_podmioty(sciezka, katalog)
-        export_klienci_agencyjni(sciezka, katalog)
-        export_terminy_platnosci_klientow(sciezka, katalog)
-        export_cennik_wydawcow(sciezka, katalog)
-    except Exception as err:
-        print(f"Nie udało się odświeżyć bazy klientów z Numery_zlecen_2026.xlsx: {err}")
+    """Baza klientów (rejestry Numery_zlecen) zmienia się często, a akanci nie
+    mają się uczyć żadnej komendy odświeżania - więc przy każdym starcie appki
+    po cichu przeliczamy ją na nowo (osobno dla każdego roku)."""
+    odswiezanie.odswiez_wszystkie()
 
 
 def main(page: ft.Page) -> None:
@@ -123,6 +94,7 @@ def main(page: ft.Page) -> None:
 
     kreator = Kreator(page)
     kreator.odswiez()
+    kreator.sprawdz_foldery()
 
 
 if __name__ == "__main__" and "--mcp" in sys.argv:

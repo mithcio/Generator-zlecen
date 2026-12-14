@@ -21,6 +21,12 @@ from pathlib import Path
 import openpyxl
 from openpyxl.formatting.formatting import ConditionalFormattingList
 
+if __name__ == "__main__":  # uruchomione wprost: python app/services/export_seed_data.py
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+from app.services.konta import KONTA, KONTAKTY_ZAPASOWE
+from app.services.sciezki import ROK_BAZOWY, plik_roku
+
 # Domyślny codepage konsoli Windows (cp1252) nie zna polskich znaków - bez
 # tego print() z "ń"/"ó" itp. wywala UnicodeEncodeError w połowie skryptu,
 # po zapisaniu części plików JSON, ale bez pozostałych (potwierdzone: właśnie
@@ -46,10 +52,18 @@ NUMERY_XLSX = ZRODLA / "Numery_zlecen_2026.xlsx"
 # "Klienci pod agencjami" (G:H, + I - Klient/Agencja/Termin płatności klienta,
 # patrz export_terminy_platnosci_klientow). Wiersz 1 = baner instrukcji,
 # wiersz 2 = nagłówki, dane od wiersza 3.
-AKANCI_ARKUSZE = ["Agnieszka Kraińska", "Marta Urbańska", "Igor Samul", "Natalia Matulaniec"]
+AKANCI_ARKUSZE = KONTA
 
 
-def export_podmioty(numery_xlsx=None, katalog_wyjsciowy: Path | None = None):
+def _otworz_rejestr(numery_xlsx, rok: int | None):
+    """Kopia w źródła/ to tylko 2026 - dla innych lat brak ścieżki to błąd,
+    żeby dane z 2026 nie trafiły do cache'u innego roku."""
+    if not numery_xlsx and rok and rok > ROK_BAZOWY:
+        raise FileNotFoundError(f"Brak ścieżki rejestru na rok {rok}")
+    return openpyxl.load_workbook(numery_xlsx or NUMERY_XLSX, data_only=True)
+
+
+def export_podmioty(numery_xlsx=None, katalog_wyjsciowy: Path | None = None, rok: int | None = None):
     """Podmioty: per account manager -> per Agencja/Klient bezpośredni -> dane
     fakturowe, z tabeli "Podmioty" w Numery_zlecen_2026.xlsx (kolumna "Podmiot"
     = Sp. k. dla agencji, Sp. z o.o. dla klientów bezpośrednich).
@@ -63,7 +77,7 @@ def export_podmioty(numery_xlsx=None, katalog_wyjsciowy: Path | None = None):
     Androidzie/iOS appka woła to z katalog_danych_uzytkownika() zamiast (przez
     przycisk "Zaktualizuj z pliku" w Ustawieniach - patrz kreator.py), bo
     OneDrive z tym plikiem nie jest tam automatycznie dostępny przy starcie."""
-    wb = openpyxl.load_workbook(numery_xlsx or NUMERY_XLSX, data_only=True)
+    wb = _otworz_rejestr(numery_xlsx, rok)
 
     wynik = {}
     for akant in AKANCI_ARKUSZE:
@@ -83,12 +97,12 @@ def export_podmioty(numery_xlsx=None, katalog_wyjsciowy: Path | None = None):
             r += 1
         wynik[akant] = entity_map
 
-    with open((katalog_wyjsciowy or DATA_OUT) / "podmioty.json", "w", encoding="utf-8") as f:
+    with open((katalog_wyjsciowy or DATA_OUT) / plik_roku("podmioty.json", rok), "w", encoding="utf-8") as f:
         json.dump(wynik, f, ensure_ascii=False, indent=2)
     print(f"podmioty.json: {sum(len(v) for v in wynik.values())} podmiotów w {len(wynik)} blokach account")
 
 
-def export_klienci_agencyjni(numery_xlsx=None, katalog_wyjsciowy: Path | None = None):
+def export_klienci_agencyjni(numery_xlsx=None, katalog_wyjsciowy: Path | None = None, rok: int | None = None):
     """Mapowanie klient (marka) -> LISTA agencji per account manager, z tabeli
     "Klienci pod agencjami" w Numery_zlecen_2026.xlsx. Ten sam klient może mieć
     w tabeli kilka wierszy z różnymi agencjami (raz zleca jedna, raz druga) -
@@ -97,7 +111,7 @@ def export_klienci_agencyjni(numery_xlsx=None, katalog_wyjsciowy: Path | None = 
     stopniowo, nie musi być kompletne od razu.
 
     katalog_wyjsciowy: patrz export_podmioty - domyślnie DATA_OUT."""
-    wb = openpyxl.load_workbook(numery_xlsx or NUMERY_XLSX, data_only=True)
+    wb = _otworz_rejestr(numery_xlsx, rok)
 
     wynik = {}
     for akant in AKANCI_ARKUSZE:
@@ -116,12 +130,12 @@ def export_klienci_agencyjni(numery_xlsx=None, katalog_wyjsciowy: Path | None = 
             r += 1
         wynik[akant] = mapa
 
-    with open((katalog_wyjsciowy or DATA_OUT) / "klienci_agencyjni.json", "w", encoding="utf-8") as f:
+    with open((katalog_wyjsciowy or DATA_OUT) / plik_roku("klienci_agencyjni.json", rok), "w", encoding="utf-8") as f:
         json.dump(wynik, f, ensure_ascii=False, indent=2)
     print(f"klienci_agencyjni.json: {sum(len(v) for v in wynik.values())} przypisań w {len(wynik)} blokach account")
 
 
-def export_terminy_platnosci_klientow(numery_xlsx=None, katalog_wyjsciowy: Path | None = None):
+def export_terminy_platnosci_klientow(numery_xlsx=None, katalog_wyjsciowy: Path | None = None, rok: int | None = None):
     """Termin płatności przypisany wprost do klienta (kolumna I tabeli
     "Klienci pod agencjami" w Numery_zlecen_2026.xlsx) - nadrzędny względem
     terminu przypisanego do domu mediowego/agencji (kolumna E tabeli
@@ -130,7 +144,7 @@ def export_terminy_platnosci_klientow(numery_xlsx=None, katalog_wyjsciowy: Path 
     więc mapowanie jest z założenia niepełne/rzadkie.
 
     katalog_wyjsciowy: patrz export_podmioty - domyślnie DATA_OUT."""
-    wb = openpyxl.load_workbook(numery_xlsx or NUMERY_XLSX, data_only=True)
+    wb = _otworz_rejestr(numery_xlsx, rok)
 
     wynik = {}
     for akant in AKANCI_ARKUSZE:
@@ -147,17 +161,12 @@ def export_terminy_platnosci_klientow(numery_xlsx=None, katalog_wyjsciowy: Path 
             r += 1
         wynik[akant] = mapa
 
-    with open((katalog_wyjsciowy or DATA_OUT) / "terminy_platnosci_klientow.json", "w", encoding="utf-8") as f:
+    with open((katalog_wyjsciowy or DATA_OUT) / plik_roku("terminy_platnosci_klientow.json", rok), "w", encoding="utf-8") as f:
         json.dump(wynik, f, ensure_ascii=False, indent=2)
     print(
         f"terminy_platnosci_klientow.json: {sum(len(v) for v in wynik.values())} nadpisań "
         f"w {len(wynik)} blokach account"
     )
-
-
-DODATKOWE_ACCOUNTY = {
-    "Natalia Matulaniec": {"email": "natalia.matulaniec@mediafarm.pl", "telefon": "667639049"},
-}
 
 
 def export_mediafarm():
@@ -217,7 +226,7 @@ def export_mediafarm():
     # Accounty spoza arkusza "Akanci" w Generator_zleceń_i_danych (tam ich nie
     # ma, bo plik jest zamrożony) - kontakt wpisany tu, żeby ponowne
     # uruchomienie skryptu nie gubiło ich z mediafarm.json.
-    for nazwa, kontakt in DODATKOWE_ACCOUNTY.items():
+    for nazwa, kontakt in KONTAKTY_ZAPASOWE.items():
         accounts.setdefault(nazwa, kontakt)
 
     wynik = {"spolki": spolki, "accounts": accounts}
@@ -307,7 +316,7 @@ def _waluta_z_formatu(number_format: str) -> str:
     return "USD"
 
 
-def export_cennik_wydawcow(numery_xlsx=None, katalog_wyjsciowy: Path | None = None):
+def export_cennik_wydawcow(numery_xlsx=None, katalog_wyjsciowy: Path | None = None, rok: int | None = None):
     """Cennik placementów wydawców zewnętrznych (KIDOZ/PRADO/Adverty/Odeeo/
     Crazygames/POKI/...), z zakładki "Traffic cennik" w Numery_zlecen_2026.xlsx
     (nie per-akant - cennik jest wspólny). Kolumny: A=Wydawca, B=Format,
@@ -321,7 +330,7 @@ def export_cennik_wydawcow(numery_xlsx=None, katalog_wyjsciowy: Path | None = No
     uzupełni.
 
     katalog_wyjsciowy: patrz export_podmioty - domyślnie DATA_OUT."""
-    wb = openpyxl.load_workbook(numery_xlsx or NUMERY_XLSX, data_only=True)
+    wb = _otworz_rejestr(numery_xlsx, rok)
 
     wynik = {}
     if ARKUSZ_CENNIK in wb.sheetnames:
@@ -342,7 +351,7 @@ def export_cennik_wydawcow(numery_xlsx=None, katalog_wyjsciowy: Path | None = No
                     }
             r += 1
 
-    with open((katalog_wyjsciowy or DATA_OUT) / "cennik_wydawcow.json", "w", encoding="utf-8") as f:
+    with open((katalog_wyjsciowy or DATA_OUT) / plik_roku("cennik_wydawcow.json", rok), "w", encoding="utf-8") as f:
         json.dump(wynik, f, ensure_ascii=False, indent=2)
     print(f"cennik_wydawcow.json: {sum(len(v) for v in wynik.values())} aktywnych stawek u {len(wynik)} wydawców")
 

@@ -110,10 +110,10 @@ jobs:
           path: build/apk/*.apk
 
   release:
-    # always(): release powstaje z tego, co się zbudowało, nawet gdy build
-    # macOS/Android padnie (np. zepsuta zależność Fluttera) - Windows ma być
-    # zawsze do pobrania.
-    if: always() && startsWith(github.ref, 'refs/tags/') && needs.build-windows.result == 'success'
+    # Release tylko z OBU systemów desktopowych - inaczej wersja na jednym
+    # wyprzedza drugą (tak Natalia i reszta widzieli różne listy kont).
+    # Android jest dodatkiem: jego padnięcie nie wstrzymuje wydania.
+    if: always() && startsWith(github.ref, 'refs/tags/') && needs.build-windows.result == 'success' && needs.build-macos.result == 'success'
     needs: [build-windows, build-macos, build-android]
     runs-on: ubuntu-latest
     steps:

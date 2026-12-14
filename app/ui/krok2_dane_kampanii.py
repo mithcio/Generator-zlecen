@@ -1,7 +1,6 @@
 import flet as ft
 
 from app.services import lookup_podmiotu as lp
-from app.services import numeracja
 from app.services import ustawienia
 from app.services.parser_wiersza import (
     BladParsowaniaWiersza,
@@ -29,7 +28,6 @@ POLA_WYMAGANE_TUTAJ = [
     ("zlecajacy", "Zlecający"),
     ("target", "Target"),
     ("format_reklamowy", "Format reklamowy"),
-    ("nr_zlecenia", "Numer zlecenia"),
 ]
 
 
@@ -48,65 +46,6 @@ def buduj(kreator) -> ft.Control:
             ],
             spacing=16,
         )
-
-    prefiks_oczekiwany = numeracja.PREFIKSY[stan.podmiot_realizujacy]
-    # Rezerwujemy raz na sesję — ale jeśli użytkownik wrócił do kroku 1 i
-    # zmienił podmiot realizujący, poprzedni numer ma zły prefiks (K/S), więc
-    # trzeba zarezerwować nowy zamiast zostawić niepasujący.
-    if not stan.nr_zlecenia or not stan.nr_zlecenia.startswith(f"{prefiks_oczekiwany}/"):
-        try:
-            stan.nr_zlecenia = numeracja.zarezerwuj_numer(stan.podmiot_realizujacy, stan.account_manager)
-            stan.nr_zlecenia_automatyczny = stan.nr_zlecenia
-            stan.numer_automatyczny_aktywny = True
-        except numeracja.BladNumeracji as err:
-            # Brak dostępu do pliku z numerami (typowo na telefonie - OneDrive
-            # nie jest tam lokalnie zamontowany, patrz Ustawienia -> ukryte na
-            # mobile pole "Plik z numerami zleceń") nie może być ślepym
-            # zaułkiem bez wyjścia poza "wróć" - użytkownik świadomie
-            # rezerwuje numer poza appką (np. pyta kogoś na Windows/macOS) i
-            # wpisuje go tu ręcznie, żeby kontynuować.
-            pole_numer_reczny = ft.TextField(
-                label="Numer zlecenia (wpisany ręcznie)",
-                hint_text=f"np. {prefiks_oczekiwany}/2026/001",
-                value=stan.nr_zlecenia or "",
-                expand=True,
-            )
-            blad_reczny = ft.Text("", color=ft.Colors.RED_800, size=11)
-
-            def zatwierdz_numer_reczny(e: ft.Event) -> None:
-                wartosc = (pole_numer_reczny.value or "").strip()
-                if not wartosc.startswith(f"{prefiks_oczekiwany}/"):
-                    blad_reczny.value = (
-                        f"Numer musi zaczynać się od „{prefiks_oczekiwany}/” dla wybranego podmiotu."
-                    )
-                    blad_reczny.update()
-                    return
-                stan.nr_zlecenia = wartosc
-                stan.nr_zlecenia_automatyczny = None
-                stan.numer_automatyczny_aktywny = False
-                kreator.odswiez()
-
-            return ft.Column(
-                [
-                    naglowek_kroku(2, LICZBA_KROKOW, "Dane kampanii"),
-                    ft.Text(str(err), color=ft.Colors.RED_800),
-                    ft.Text(
-                        "Możesz też wpisać numer ręcznie i kontynuować (np. dostałeś/aś go od kogoś "
-                        "z dostępem do pliku) - upewnij się, że jest faktycznie wolny.",
-                        size=12,
-                        color=ft.Colors.GREY_700,
-                    ),
-                    ft.Row([pole_numer_reczny, ft.FilledButton("Użyj tego numeru", on_click=zatwierdz_numer_reczny)]),
-                    blad_reczny,
-                    ft.Row(
-                        [
-                            ft.OutlinedButton("Ustawienia", on_click=lambda e: kreator.pokaz_ustawienia()),
-                            ft.TextButton("Wstecz", on_click=lambda e: kreator.wroc()),
-                        ]
-                    ),
-                ],
-                spacing=16,
-            )
 
     def przelacz(tryb: str):
         def _handler(e: ft.Event):
@@ -380,48 +319,6 @@ def _pokaz_ostrzezenie_brak_brandu(kreator, stan) -> None:
     kreator.page.show_dialog(dlg)
 
 
-def _pokaz_ostrzezenie_numeru(kreator, stan) -> None:
-    """Numer zlecenia w stanie różni się od tego faktycznie pobranego
-    automatycznie z pliku (wklejony wiersz albo ręczna edycja go nadpisały).
-    Użytkownik decyduje, który ma obowiązywać - jeśli zostaje przy wpisanym
-    ręcznie, zwalniamy w pliku rezerwację tego pobranego automatycznie, żeby
-    nie została "wisząca" (zajęta, ale nieużyta)."""
-    numer_auto = stan.nr_zlecenia_automatyczny
-    numer_wpisany = stan.nr_zlecenia
-
-    def popraw_na_automatyczny(e: ft.Event) -> None:
-        stan.nr_zlecenia = numer_auto
-        kreator.page.pop_dialog()
-        stan.krok = 3
-        kreator.odswiez()
-
-    def zachowaj_wpisany(e: ft.Event) -> None:
-        try:
-            numeracja.zwolnij_numer(numer_auto, stan.podmiot_realizujacy)
-        except numeracja.BladNumeracji as err:
-            kreator.page.pop_dialog()
-            kreator.pokaz_blad([str(err)])
-            return
-        stan.numer_automatyczny_aktywny = False
-        kreator.page.pop_dialog()
-        stan.krok = 3
-        kreator.odswiez()
-
-    dlg = ft.AlertDialog(
-        title=ft.Text("Numer zlecenia różni się od automatycznie pobranego"),
-        content=ft.Text(
-            f"Automatycznie pobrany numer to {numer_auto}, a w polu jest teraz "
-            f"{numer_wpisany} (wklejony wiersz albo ręczna zmiana). Który ma zostać?",
-            color=ft.Colors.ORANGE_900,
-        ),
-        actions=[
-            ft.TextButton(f"Popraw na automatyczny ({numer_auto})", on_click=popraw_na_automatyczny),
-            ft.FilledButton(f"Zachowaj wpisany ({numer_wpisany})", on_click=zachowaj_wpisany),
-        ],
-    )
-    kreator.page.show_dialog(dlg)
-
-
 def _widok_formularz(kreator) -> ft.Control:
     """Sp. k. = agencja pośredniczy: "DOM Mediowy" (agencje accounta) + osobne
     "Klient" (marki obsługiwane przez WYBRANĄ agencję - lista zależna od
@@ -441,7 +338,7 @@ def _widok_formularz(kreator) -> ft.Control:
 
     if jest_bezposredni:
         klienci_bezposredni = list(
-            lp.podmioty_dla_accounta_i_typu(stan.account_manager, "Sp. z o.o.").keys()
+            lp.podmioty_dla_accounta_i_typu(stan.account_manager, "Sp. z o.o.", stan.rok).keys()
         )
 
         def ustaw_klienta_bezposredniego(wartosc: str) -> None:
@@ -453,7 +350,7 @@ def _widok_formularz(kreator) -> ft.Control:
         )
         pole_klient_agencyjny = None
     else:
-        agencje = list(lp.podmioty_dla_accounta_i_typu(stan.account_manager, "Sp. k.").keys())
+        agencje = list(lp.podmioty_dla_accounta_i_typu(stan.account_manager, "Sp. k.", stan.rok).keys())
 
         def ustaw_agencje_wybor(e: ft.Event) -> None:
             stan.dom_mediowy = e.control.value or ""
@@ -478,7 +375,7 @@ def _widok_formularz(kreator) -> ft.Control:
             expand=True,
         )
         klienci_agencji = (
-            lp.klienci_dla_agencji(stan.account_manager, stan.dom_mediowy) if stan.dom_mediowy else []
+            lp.klienci_dla_agencji(stan.account_manager, stan.dom_mediowy, stan.rok) if stan.dom_mediowy else []
         )
         pole_klient_agencyjny = pole_kombo("Klient", klienci_agencji, stan.klient, ustaw("klient"))
 
@@ -503,7 +400,10 @@ def _widok_formularz(kreator) -> ft.Control:
             "Format reklamowy", slow.get("format_reklamowy", []), stan.format_reklamowy,
             ustaw("format_reklamowy"),
         ),
-        pole_tekstowe("Numer zlecenia", stan.nr_zlecenia, ustaw("nr_zlecenia")),
+        pole_tekstowe(
+            "Numer zlecenia", stan.nr_zlecenia, ustaw("nr_zlecenia"),
+            podpowiedz="zostaw puste - numer z rejestru nada się przy generowaniu",
+        ),
         pole_tekstowe(
             "Uwagi", stan.uwagi, ustaw("uwagi"), wieloliniowe=True,
             podpowiedz="np. dodatkowe ustalenia z klientem",
@@ -521,9 +421,6 @@ def _widok_formularz(kreator) -> ft.Control:
             return
         if not stan.brand:
             _pokaz_ostrzezenie_brak_brandu(kreator, stan)
-            return
-        if stan.nr_zlecenia_automatyczny and stan.nr_zlecenia != stan.nr_zlecenia_automatyczny:
-            _pokaz_ostrzezenie_numeru(kreator, stan)
             return
         stan.krok = 3
         kreator.odswiez()

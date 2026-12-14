@@ -237,7 +237,7 @@ def test_lego_kids_rewarded_ma_na_zleceniu_in_app_video_mobile(tmp_path):
     assert "Rewarded" not in "\n".join(str(c.value) for row in ws.iter_rows() for c in row if c.value)
 
 
-def test_format_na_zleceniu_regula_tylko_dla_lego_kids():
+def test_format_na_zleceniu_regula_dla_lego_i_rewarded():
     from app.templates.zlecenie_layout import format_na_zleceniu
 
     zlecenie = _przykladowe_zlecenie()
@@ -245,7 +245,7 @@ def test_format_na_zleceniu_regula_tylko_dla_lego_kids():
     pola.format_reklamowy = "Rewarded KIDS"
     pola.klient, pola.target = "Colian", "KIDS"
     assert format_na_zleceniu(pola) == "Rewarded KIDS"
-    pola.klient, pola.target = "LEGO", "ADULTS"
-    assert format_na_zleceniu(pola) == "Rewarded KIDS"
+    pola.klient, pola.target = "LEGO", "ADULTS"  # LEGO: bez względu na target
+    assert format_na_zleceniu(pola) == "In-App Video Mobile"
     pola.klient, pola.target, pola.format_reklamowy = "lego", "KIDS", "In-game audio KIDS"
     assert format_na_zleceniu(pola) == "In-game audio KIDS"

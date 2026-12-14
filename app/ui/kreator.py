@@ -1,14 +1,17 @@
 """Orkiestrator kreatora: trzyma stan, przełącza kroki, wspólne akcje UI
 (błędy, nawigacja, ustawienia) wołane przez poszczególne kroki."""
+import re
+from datetime import date
 from pathlib import Path
 
 import flet as ft
 
 from app.services import aktualizacje
-from app.services import eksport_nazwy
 from app.services import lookup_podmiotu as lp
-from app.services import mcp_konfiguracja, numeracja
+from app.services import mcp_konfiguracja
 from app.services import ustawienia
+from app.services import odswiezanie, sciezki
+from app.services.konta import KONTA
 from app.services.export_seed_data import (
     export_cennik_wydawcow,
     export_klienci_agencyjni,
@@ -68,53 +71,46 @@ class Kreator:
             ],
         )
 
-        # Przy "x" na oknie: jeśli krok 2 zdążył zarezerwować numer, a
-        # zlecenie nie zostało jeszcze wygenerowane (krok 4), ten numer
-        # zostałby "wiszący" - zajęty w pliku, ale nieużyty przez nikogo -
-        # patrz obsluz_zamkniecie_okna.
-        self.page.window.prevent_close = True
-        self.page.window.on_event = self.obsluz_zamkniecie_okna
-
-    async def obsluz_zamkniecie_okna(self, e: ft.WindowEvent) -> None:
-        if e.type != ft.WindowEventType.CLOSE:
+    def sprawdz_foldery(self) -> None:
+        """Przy starcie: czy foldery zleceń z Ustawień istnieją (w styczniu 2027
+        zmieniają się nazwy '2026/2027). Znaleziony wariant z/bez apostrofu
+        można od razu zapisać, brak obu to czytelny błąd."""
+        if sciezki.mobilna():
             return
-
-        if not self.stan.numer_automatyczny_aktywny or not self.stan.nr_zlecenia_automatyczny:
-            await self.page.window.destroy()
-            return
-
-        numer = self.stan.nr_zlecenia_automatyczny
-        podmiot = self.stan.podmiot_realizujacy
-
-        async def zwolnij_i_zamknij(ev: ft.Event) -> None:
+        konto = sciezki.konto_uzytkownika()
+        poprawki: list[tuple[int, str]] = []
+        braki: list[str] = []
+        for rok in sciezki.lata():
+            if not sciezki.dla(konto, rok)[sciezki.KLUCZ_FOLDERU]:
+                continue
             try:
-                numeracja.zwolnij_numer(numer, podmiot)
-            except Exception:
-                # Plik akurat niedostępny (otwarty w Excelu/sync) albo inny
-                # nieoczekiwany błąd - nie blokujemy zamykania programu z
-                # tego powodu, numer po prostu zostaje zajęty do ręcznego
-                # zwolnienia później. Zamknięcie okna nie może nigdy utknąć
-                # przez błąd w tle.
-                pass
-            await self.page.window.destroy()
+                folder, poprawiony_z = sciezki.folder_bazowy(konto, rok)
+            except sciezki.BladSciezek as err:
+                braki.append(str(err))
+                continue
+            if poprawiony_z:
+                poprawki.append((rok, str(folder)))
+        if not poprawki:
+            if braki:
+                self.pokaz_blad(braki)
+            return
 
-        async def zamknij_bez_zwalniania(ev: ft.Event) -> None:
-            await self.page.window.destroy()
-
-        def anuluj(ev: ft.Event) -> None:
+        def zapisz_poprawki(e: ft.Event) -> None:
+            for rok, folder in poprawki:
+                sciezki.zapisz_wpis(konto, rok, **{sciezki.KLUCZ_FOLDERU: folder})
             self.page.pop_dialog()
 
         self.page.show_dialog(
             ft.AlertDialog(
-                title=ft.Text("Masz zarezerwowany numer zlecenia"),
+                title=ft.Text("Zmieniona nazwa folderu zleceń"),
                 content=ft.Text(
-                    f"Numer {numer} jest zarezerwowany, ale zlecenie nie zostało jeszcze "
-                    "wygenerowane. Zwolnić go, żeby ktoś inny mógł go użyć?"
+                    "Zapisać w Ustawieniach?\n"
+                    + "\n".join(f"{rok}: {folder}" for rok, folder in poprawki)
+                    + "".join(f"\n\n{b}" for b in braki)
                 ),
                 actions=[
-                    ft.TextButton("Anuluj (nie zamykaj)", on_click=anuluj),
-                    ft.TextButton(f"Zostaw zarezerwowany ({numer})", on_click=zamknij_bez_zwalniania),
-                    ft.FilledButton("Zwolnij i zamknij", on_click=zwolnij_i_zamknij),
+                    ft.TextButton("Nie teraz", on_click=lambda e: self.page.pop_dialog()),
+                    ft.FilledButton("Zapisz", on_click=zapisz_poprawki),
                 ],
             )
         )
@@ -164,14 +160,14 @@ class Kreator:
             )
         return ft.Row(elementy, spacing=8, wrap=True)
 
-    def pokaz_blad(self, bledy: list[str] | str) -> None:
+    def pokaz_blad(self, bledy: list[str] | str, tytul: str = "Popraw dane") -> None:
         if isinstance(bledy, list):
             tresc = ft.Column([ft.Text(f"• {b}") for b in bledy], tight=True)
         else:
             tresc = ft.Text(bledy)
 
         dlg = ft.AlertDialog(
-            title=ft.Text("Popraw dane"),
+            title=ft.Text(tytul),
             content=tresc,
             actions=[ft.TextButton("OK", on_click=lambda e: self.page.pop_dialog())],
         )
@@ -207,23 +203,67 @@ class Kreator:
 
     def pokaz_ustawienia(self, komunikat: str | None = None) -> None:
         biezace = ustawienia.wczytaj()
-        # Na Androidzie/iOS nie ma pliku Numery_zlecen_2026.xlsx (OneDrive nie
+        # Na Androidzie/iOS nie ma pliku z numerami zleceń (OneDrive nie
         # jest tam lokalnie zamontowany) - użytkownik świadomie wpisuje numer
-        # ręcznie (patrz krok 2), więc to pole na telefonie jest tylko
+        # ręcznie, więc to pole na telefonie jest tylko
         # niepotrzebnym, mylącym polem w Ustawieniach.
         mobilna = bool(self.page.platform and self.page.platform.is_mobile())
 
+        konto_startowe = sciezki.konto_uzytkownika()
+        dd_konto_sciezek = ft.Dropdown(
+            label="Konto", value=konto_startowe,
+            options=[ft.DropdownOption(key=a, text=a) for a in KONTA], expand=True,
+        )
+        dd_rok_sciezek = ft.Dropdown(
+            label="Rok", value=str(date.today().year),
+            options=[ft.DropdownOption(key=str(r), text=str(r)) for r in sciezki.lata()], width=130,
+        )
+        wybrane = [konto_startowe, date.today().year]  # konto i rok pokazane w polach
+        szkic: dict[tuple[str, int], dict] = {}
         pole_numery = ft.TextField(
-            label="Plik Numery_zlecen_2026.xlsx",
-            value=biezace.get("sciezka_numery_zlecen") or "",
+            label="Plik z numerami zleceń (Numery_zlecen_<rok>.xlsx)",
             hint_text="wklej/wpisz pełną ścieżkę albo wybierz przyciskiem obok",
             expand=True,
         )
         blad_numery = ft.Text("", color=ft.Colors.RED_800, size=11)
+        pole_folder = ft.TextField(
+            label="Folder zleceń tego roku (nadrzędny)",
+            hint_text="wklej/wpisz ścieżkę albo wybierz przyciskiem obok",
+            expand=True,
+        )
+        blad_folder = ft.Text("", color=ft.Colors.RED_800, size=11)
+
+        def pokaz_wpis() -> None:
+            konto, rok = wybrane
+            wpis = szkic.get((konto, rok)) or sciezki.dla(konto, rok)
+            pole_numery.value = wpis.get(sciezki.KLUCZ_REJESTRU) or ""
+            pole_folder.value = wpis.get(sciezki.KLUCZ_FOLDERU) or ""
+
+        def zapamietaj_wpis() -> None:
+            konto, rok = wybrane
+            wpis = {
+                sciezki.KLUCZ_REJESTRU: (pole_numery.value or "").strip() or None,
+                sciezki.KLUCZ_FOLDERU: (pole_folder.value or "").strip() or None,
+            }
+            if wpis != sciezki.dla(konto, rok):
+                szkic[(konto, rok)] = wpis
+            else:
+                szkic.pop((konto, rok), None)
+
+        def zmien_wpis(e: ft.Event) -> None:
+            zapamietaj_wpis()
+            wybrane[:] = [dd_konto_sciezek.value, int(dd_rok_sciezek.value)]
+            pokaz_wpis()
+            pole_numery.update()
+            pole_folder.update()
+
+        dd_konto_sciezek.on_select = zmien_wpis
+        dd_rok_sciezek.on_select = zmien_wpis
+        pokaz_wpis()
 
         async def wybierz_plik_numery(e: ft.Event) -> None:
             wynik = await self._file_picker.pick_files(
-                dialog_title="Wybierz plik Numery_zlecen_2026.xlsx",
+                dialog_title="Wybierz plik z numerami zleceń",
                 file_type=ft.FilePickerFileType.CUSTOM,
                 allowed_extensions=["xlsx"],
             )
@@ -290,14 +330,6 @@ class Kreator:
             expand=True,
         )
 
-        pole_folder = ft.TextField(
-            label="Folder zapisu wygenerowanych zleceń (nadrzędny)",
-            value=biezace.get("folder_eksportu") or str(eksport_nazwy.FOLDER_EKSPORTU_DOMYSLNY),
-            hint_text="wklej/wpisz ścieżkę albo wybierz przyciskiem obok",
-            expand=True,
-        )
-        blad_folder = ft.Text("", color=ft.Colors.RED_800, size=11)
-
         status_import = ft.Text("", size=11)
 
         async def importuj_plik_danych(nazwa_docelowa: str, e: ft.Event) -> None:
@@ -359,16 +391,16 @@ class Kreator:
 
         async def aktualizuj_z_pliku_numerow(e: ft.Event) -> None:
             """podmioty.json/klienci_agencyjni.json/terminy_platnosci_klientow.json/
-            cennik_wydawcow.json pochodzą wszystkie z Numery_zlecen_2026.xlsx i na
+            cennik_wydawcow.json pochodzą wszystkie z Numery_zlecen_<rok>.xlsx i na
             desktopie regenerują się same przy każdym starcie appki
             (main.odswiez_baze_klientow) - na Androidzie/iOS ten plik nie jest
             automatycznie dostępny (OneDrive niezamontowany), ale JEST czytelny
             przez systemowy wybór pliku (w odróżnieniu od zapisu, który tam nie
-            wraca do OneDrive - patrz numeracja/manualny numer zlecenia w kroku 2).
+            wraca do OneDrive - patrz ręczny numer zlecenia).
             Ten przycisk pozwala odświeżyć wszystkie cztery pliki naraz, kiedy
             tylko coś się zmieni w źródle, bez pośrednictwa kogoś na Windows/macOS."""
             wynik = await self._file_picker.pick_files(
-                dialog_title="Wybierz plik Numery_zlecen_2026.xlsx",
+                dialog_title="Wybierz plik Numery_zlecen_<rok>.xlsx",
                 file_type=ft.FilePickerFileType.CUSTOM,
                 allowed_extensions=["xlsx"],
             )
@@ -386,10 +418,12 @@ class Kreator:
             try:
                 docelowy_katalog = katalog_danych_uzytkownika()
                 docelowy_katalog.mkdir(parents=True, exist_ok=True)
-                export_podmioty(sciezka_zrodlowa, docelowy_katalog)
-                export_klienci_agencyjni(sciezka_zrodlowa, docelowy_katalog)
-                export_terminy_platnosci_klientow(sciezka_zrodlowa, docelowy_katalog)
-                export_cennik_wydawcow(sciezka_zrodlowa, docelowy_katalog)
+                z_nazwy = re.search(r"20\d\d", Path(sciezka_zrodlowa).name)
+                rok = int(z_nazwy.group()) if z_nazwy else sciezki.ROK_BAZOWY
+                export_podmioty(sciezka_zrodlowa, docelowy_katalog, rok=rok)
+                export_klienci_agencyjni(sciezka_zrodlowa, docelowy_katalog, rok=rok)
+                export_terminy_platnosci_klientow(sciezka_zrodlowa, docelowy_katalog, rok=rok)
+                export_cennik_wydawcow(sciezka_zrodlowa, docelowy_katalog, rok=rok)
             except Exception as err:  # xlsx uszkodzony/zła struktura zakładek itp.
                 status_aktualizacji.value = f"Nie udało się zaktualizować danych: {err}"
                 status_aktualizacji.color = ft.Colors.RED_800
@@ -439,15 +473,18 @@ class Kreator:
                     self.page.pop_dialog()
                     self.pokaz_blad([str(err)])
                     return
+            zapamietaj_wpis()
+            for (konto, rok), wpis in szkic.items():
+                sciezki.zapisz_wpis(konto, rok, **wpis)
             ustawienia.zapisz(
-                sciezka_numery_zlecen=pole_numery.value or None,
                 domyslny_account_manager=None if akant in (None, "brak") else akant,
-                folder_eksportu=pole_folder.value or None,
                 jezyk_excel=dd_jezyk_excel.value or "EN",
                 uwagi_wspolne=checkbox_uwagi_wspolne.value or False,
                 klient_bezposredni_pole=dd_klient_bezposredni_pole.value or "agencja",
             )
             self.page.pop_dialog()
+            if szkic:
+                odswiezanie.odswiez_wszystkie()
             self.odswiez()
 
         sekcje: list[list[ft.Control]] = []
@@ -490,7 +527,7 @@ class Kreator:
                     ft.Divider(),
                     ft.Text(
                         "Podmioty, klienci pod agencjami, terminy płatności i cennik "
-                        "wydawców pochodzą wszystkie z Numery_zlecen_2026.xlsx i na "
+                        "wydawców pochodzą wszystkie z Numery_zlecen_<rok>.xlsx i na "
                         "Windows/macOS regenerują się same przy każdym starcie. Na "
                         "telefonie wskaż ten sam plik (odczyt działa, nawet gdy nie da się "
                         "do niego zapisać z powrotem) - jeden przycisk zaktualizuje od razu "
@@ -499,7 +536,7 @@ class Kreator:
                         color=ft.Colors.GREY_700,
                     ),
                     ft.OutlinedButton(
-                        "Zaktualizuj z Numery_zlecen_2026.xlsx",
+                        "Zaktualizuj z Numery_zlecen_<rok>.xlsx",
                         on_click=aktualizuj_z_pliku_numerow,
                     ),
                     status_aktualizacji,
@@ -522,14 +559,23 @@ class Kreator:
         if not mobilna:
             sekcje.append(
                 [
-                    ft.Text("Plik z numerami zleceń", weight=ft.FontWeight.BOLD, size=12),
+                    ft.Text("Ścieżki (osobno dla konta i roku)", weight=ft.FontWeight.BOLD, size=12),
+                    ft.Text(
+                        "Rok zlecenia wynika z daty startu kampanii. Rok bez ścieżek = błąd, appka "
+                        "nie użyje wtedy plików z innego roku. Uzupełnij foldery wszystkich kont - "
+                        "po nich sprawdzane jest, czy numer nie ma już folderu.",
+                        size=11,
+                        color=ft.Colors.GREY_700,
+                    ),
+                    ft.Row([dd_konto_sciezek, dd_rok_sciezek]),
                     ft.Row(
-                        [
-                            pole_numery,
-                            ft.IconButton(icon=ft.Icons.FOLDER_OPEN, on_click=wybierz_plik_numery),
-                        ]
+                        [pole_numery, ft.IconButton(icon=ft.Icons.FOLDER_OPEN, on_click=wybierz_plik_numery)]
                     ),
                     blad_numery,
+                    ft.Row(
+                        [pole_folder, ft.IconButton(icon=ft.Icons.FOLDER_OPEN, on_click=wybierz_folder)]
+                    ),
+                    blad_folder,
                 ]
             )
 
@@ -592,19 +638,6 @@ class Kreator:
                     color=ft.Colors.GREY_700,
                 ),
                 dd_klient_bezposredni_pole,
-            ]
-        )
-
-        sekcje.append(
-            [
-                ft.Text("Folder zapisu zleceń", weight=ft.FontWeight.BOLD, size=12),
-                ft.Row(
-                    [
-                        pole_folder,
-                        ft.IconButton(icon=ft.Icons.FOLDER_OPEN, on_click=wybierz_folder),
-                    ]
-                ),
-                blad_folder,
             ]
         )
 

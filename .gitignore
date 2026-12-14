@@ -59,3 +59,9 @@ Thumbs.db
 !.env.example
 *.pem
 *.key
+
+# Cache danych z rejestrów kolejnych lat (te same wrażliwe dane co wyżej)
+/app/data/podmioty_*.json
+/app/data/klienci_agencyjni_*.json
+/app/data/terminy_platnosci_klientow_*.json
+/app/data/cennik_wydawcow_*.json

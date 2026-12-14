@@ -34,22 +34,22 @@ def _ustaw_sciezke(plik):
 def test_zarezerwuj_numer_bierze_pierwszy_wolny_wiersz(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=10, zajete_k=3)
     _ustaw_sciezke(plik)
-    numer = numeracja.zarezerwuj_numer("Sp. k.")
+    numer = numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
     assert numer == "K/2026/004"
 
 
 def test_zarezerwuj_numer_kolejny_raz_daje_kolejny_numer(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=10)
     _ustaw_sciezke(plik)
-    numeracja.zarezerwuj_numer("Sp. k.")
-    drugi = numeracja.zarezerwuj_numer("Sp. k.")
+    numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
+    drugi = numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
     assert drugi == "K/2026/002"
 
 
 def test_zarezerwuj_numer_zapisuje_status_date_i_akanta_w_pliku(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=5)
     _ustaw_sciezke(plik)
-    numer = numeracja.zarezerwuj_numer("Sp. k.", "Marta Urbańska")
+    numer = numeracja.zarezerwuj_numer("Sp. k.", "Marta Urbańska", 2026)
     assert numer == "K/2026/001"
 
     wb = openpyxl.load_workbook(plik)
@@ -62,7 +62,7 @@ def test_zarezerwuj_numer_zapisuje_status_date_i_akanta_w_pliku(tmp_path):
 def test_zarezerwuj_numer_wypelnione_komorki_wysrodkowane(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=5)
     _ustaw_sciezke(plik)
-    numeracja.zarezerwuj_numer("Sp. k.", "Marta Urbańska")
+    numeracja.zarezerwuj_numer("Sp. k.", "Marta Urbańska", 2026)
 
     wb = openpyxl.load_workbook(plik)
     ws = wb["Numery zleceń"]
@@ -73,8 +73,8 @@ def test_zarezerwuj_numer_wypelnione_komorki_wysrodkowane(tmp_path):
 def test_zarezerwuj_numer_dwa_prefiksy_niezalezne(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=10, zajete_k=3, zajete_s=1)
     _ustaw_sciezke(plik)
-    assert numeracja.zarezerwuj_numer("Sp. k.") == "K/2026/004"
-    assert numeracja.zarezerwuj_numer("Sp. z o.o.") == "S/2026/002"
+    assert numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026) == "K/2026/004"
+    assert numeracja.zarezerwuj_numer("Sp. z o.o.", "Igor Samul", 2026) == "S/2026/002"
 
     wb = openpyxl.load_workbook(plik)
     ws = wb["Numery zleceń"]
@@ -84,14 +84,14 @@ def test_zarezerwuj_numer_dwa_prefiksy_niezalezne(tmp_path):
 
 def test_zarezerwuj_numer_bez_sciezki_w_ustawieniach_podnosi_blad(tmp_path):
     with pytest.raises(numeracja.BladNumeracji):
-        numeracja.zarezerwuj_numer("Sp. k.")
+        numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
 
 
 def test_zarezerwuj_numer_brak_wolnych_numerow_podnosi_blad(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=3, zajete_k=3)
     _ustaw_sciezke(plik)
     with pytest.raises(numeracja.BladNumeracji):
-        numeracja.zarezerwuj_numer("Sp. k.")
+        numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
 
 
 def test_zarezerwuj_numer_plik_otwarty_gdzie_indziej_daje_czytelny_blad(tmp_path, monkeypatch):
@@ -106,13 +106,13 @@ def test_zarezerwuj_numer_plik_otwarty_gdzie_indziej_daje_czytelny_blad(tmp_path
 
     monkeypatch.setattr(numeracja.openpyxl, "load_workbook", _zajety)
     with pytest.raises(numeracja.BladNumeracji):
-        numeracja.zarezerwuj_numer("Sp. k.")
+        numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
 
 
 def test_zwolnij_numer_czysci_status_date_i_akanta(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=5)
     _ustaw_sciezke(plik)
-    numer = numeracja.zarezerwuj_numer("Sp. k.", "Marta Urbańska")
+    numer = numeracja.zarezerwuj_numer("Sp. k.", "Marta Urbańska", 2026)
 
     numeracja.zwolnij_numer(numer, "Sp. k.")
 
@@ -127,7 +127,7 @@ def test_zwolnij_numer_czysci_status_date_i_akanta(tmp_path):
 def test_zwolnij_numer_sp_zoo_czysci_kolumny_g_h_i(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=5)
     _ustaw_sciezke(plik)
-    numer = numeracja.zarezerwuj_numer("Sp. z o.o.", "Igor Samul")
+    numer = numeracja.zarezerwuj_numer("Sp. z o.o.", "Igor Samul", 2026)
 
     numeracja.zwolnij_numer(numer, "Sp. z o.o.")
 
@@ -141,10 +141,10 @@ def test_zwolnij_numer_sp_zoo_czysci_kolumny_g_h_i(tmp_path):
 def test_zwolnij_numer_pozwala_ponownie_zarezerwowac_ten_sam_numer(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=5)
     _ustaw_sciezke(plik)
-    pierwszy = numeracja.zarezerwuj_numer("Sp. k.")
+    pierwszy = numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
     numeracja.zwolnij_numer(pierwszy, "Sp. k.")
 
-    ponownie = numeracja.zarezerwuj_numer("Sp. k.")
+    ponownie = numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
     assert ponownie == pierwszy  # znów pierwszy wolny wiersz
 
 
@@ -167,7 +167,7 @@ def test_zajmij_numer_rezerwuje_konkretny_numer_a_nie_pierwszy_wolny(tmp_path):
 
     ws = openpyxl.load_workbook(plik)["Numery zleceń"]
     assert ws["G6"].value == "zajete" and ws["I6"].value == "Igor Samul" and ws["H6"].value
-    assert numeracja.zarezerwuj_numer("Sp. z o.o.") == "S/2026/001"  # 005 omijany
+    assert numeracja.zarezerwuj_numer("Sp. z o.o.", "Igor Samul", 2026) == "S/2026/001"  # 005 omijany
 
 
 def test_zajmij_numer_przyjmuje_zapis_z_myslnikami(tmp_path):
@@ -210,7 +210,7 @@ def test_zapis_ktory_nie_dotarl_na_dysk_nie_jest_udana_rezerwacja(tmp_path, monk
     _ustaw_sciezke(plik)
     monkeypatch.setattr(numeracja, "_zapisz_workbook", lambda wb, sciezka: None)  # zapis "przechodzi", ale nic nie zapisuje
     with pytest.raises(numeracja.BladNumeracji, match="nie została potwierdzona"):
-        numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul")
+        numeracja.zarezerwuj_numer("Sp. k.", "Igor Samul", 2026)
     with pytest.raises(numeracja.BladNumeracji, match="nie została potwierdzona"):
         numeracja.zajmij_numer("K/2026/002", "Sp. k.", "Igor Samul")
 
@@ -219,7 +219,7 @@ def test_stan_rejestru_pokazuje_plik_ostatni_zajety_i_nastepny_wolny(tmp_path):
     plik = _zbuduj_plik_numery(tmp_path, ile=6, zajete_k=2)
     _ustaw_sciezke(plik)
     numeracja.zajmij_numer("S/2026/004", "Sp. z o.o.", "Igor Samul")
-    stan = numeracja.stan_rejestru()
+    stan = numeracja.stan_rejestru("Igor Samul", 2026)
     assert stan["plik"] == str(plik)
     assert stan["K"]["zajetych"] == 2 and stan["K"]["nastepny_wolny"] == "K/2026/003"
     assert stan["S"]["ostatni_zajety"]["numer"] == "S/2026/004"

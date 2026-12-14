@@ -1,14 +1,13 @@
 """Wspólne reguły nazewnictwa plików eksportu (folder docelowy, oczyszczanie
-znaków niedozwolonych w nazwie) — używane przez krok 4 (Zlecenie) i krok 5
-(Dane Traffic + plik wydawcy zewnętrznego), żeby wszystkie trafiały do tego
-samego folderu, niezależnie od tego, w którym kroku wygenerowano dany
-plik."""
+znaków niedozwolonych w nazwie) — używane przez krok 4 (Zlecenie), krok 5
+(Dane Traffic + plik wydawcy zewnętrznego) i MCP, żeby wszystkie trafiały do
+tego samego folderu."""
 import re
 from pathlib import Path
 
-from app.services import ustawienia
+from app.services import numeracja, sciezki
 
-FOLDER_EKSPORTU_DOMYSLNY = Path.home() / "Zlecenia_Mediafarm"
+FOLDER_EKSPORTU_DOMYSLNY = sciezki.FOLDER_DOMYSLNY
 
 _NIEDOZWOLONE = re.compile(r'[\\/:*?"<>|]')
 
@@ -19,26 +18,21 @@ def oczysc_nazwe(s: str) -> str:
     return re.sub(r"_+", "_", s).strip("_")
 
 
-def folder_bazowy() -> Path:
-    """Folder nadrzędny zapisu zleceń — z Ustawień, jeśli użytkownik go tam
-    wskazał, w przeciwnym razie domyślny katalog w profilu użytkownika."""
-    sciezka = ustawienia.wczytaj().get("folder_eksportu")
-    return Path(sciezka) if sciezka else FOLDER_EKSPORTU_DOMYSLNY
-
-
-def folder_zlecenia(nr_zlecenia: str) -> Path:
-    # Folder = sam numer zlecenia (krótko) — nazwy kampanii bywają bardzo
-    # długie, a doklejone do nazwy folderu potrafią przekroczyć limit
-    # długości ścieżki w niektórych programach.
-    return folder_bazowy() / oczysc_nazwe(nr_zlecenia)
+def folder_zlecenia(nr_zlecenia: str, account_manager: str | None = None) -> Path:
+    """Folder = <folder konta na rok numeru>/<sam numer> (nazwy kampanii bywają
+    bardzo długie i przekroczyłyby limit ścieżki). BladSciezek, gdy rok nie
+    ma skonfigurowanego folderu albo folder nie istnieje."""
+    baza, _ = sciezki.folder_bazowy(account_manager, numeracja.rok_numeru(nr_zlecenia))
+    return baza / oczysc_nazwe(nr_zlecenia)
 
 
 def nazwa_pliku_zlecenie(nr_zlecenia: str, nazwa_kampanii: str) -> str:
     return oczysc_nazwe(f"Zlecenie_{nr_zlecenia}_{nazwa_kampanii}")
 
 
-def nazwa_pliku_dane_traffic(klient: str, brand: str, nr_zlecenia: str) -> str:
-    return oczysc_nazwe(f"DANE_{klient}_{brand}_{nr_zlecenia}")
+def nazwa_pliku_dane_traffic(nr_zlecenia: str, nazwa_kampanii: str) -> str:
+    """DANE_ + nazwa pliku zlecenia bez "Zlecenie_"."""
+    return "DANE_" + nazwa_pliku_zlecenie(nr_zlecenia, nazwa_kampanii).removeprefix("Zlecenie_")
 
 
 # Nazwy plików dla wydawców zewnętrznych (KIDOZ/Adverty/Odeeo/Crazygames/

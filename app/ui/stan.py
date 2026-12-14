@@ -16,6 +16,9 @@ class StanKreatora:
 
     account_manager: str = ""
     podmiot_realizujacy: str = ""
+    # Rok, którego listy podmiotów widać, zanim są okresy (krok 1). Gdy okresy
+    # są, decyduje data startu pierwszego - patrz property `rok`.
+    rok_kampanii: int = field(default_factory=lambda: date.today().year)
 
     nazwa_kampanii: str = ""
     dom_mediowy: str = ""
@@ -30,19 +33,9 @@ class StanKreatora:
     nr_zlecenia: str = ""
     uwagi: str = ""
 
-    # Numer faktycznie pobrany automatycznie z pliku Numery_zlecen_2026.xlsx
-    # (krok 2) — osobne od nr_zlecenia, bo to drugie może zostać nadpisane
-    # wklejeniem wiersza albo ręczną edycją. Porównanie tych dwóch pól przy
-    # "Dalej" wykrywa taką rozbieżność, żeby zapytać, który numer ma
-    # obowiązywać (patrz krok2_dane_kampanii._pokaz_ostrzezenie_numeru).
+    # Numer nadany automatycznie przy generowaniu (krok 4/5). Numer wpisany
+    # ręcznie albo wklejony zostaje w nr_zlecenia, a to pole jest puste.
     nr_zlecenia_automatyczny: str | None = None
-
-    # Czy nr_zlecenia_automatyczny wciąż jest aktywną, nieuwolnioną rezerwacją
-    # w pliku Numery_zlecen_2026.xlsx - True zaraz po pobraniu w kroku 2,
-    # False po świadomym zwolnieniu (zachowaniu numeru wpisanego ręcznie) albo
-    # po wygenerowaniu zlecenia (numer faktycznie wykorzystany, nie "wiszący").
-    # Używane do ostrzeżenia przy zamykaniu okna (patrz kreator.obsluz_zamkniecie_okna).
-    numer_automatyczny_aktywny: bool = False
 
     okresy: list[Okres] = field(default_factory=list)
 
@@ -114,3 +107,9 @@ class StanKreatora:
     # Ścieżka ostatnio wygenerowanego pliku dla wydawcy zewnętrznego (krok 5,
     # generowane razem z Dane Traffic gdy wydawca_zewnetrzny != "brak").
     ostatnia_sciezka_wydawcy: str | None = None
+
+    @property
+    def rok(self) -> int:
+        if self.okresy:
+            return min(o.data_startu for o in self.okresy).year
+        return self.rok_kampanii

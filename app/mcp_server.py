@@ -5,7 +5,12 @@ nie działa w tle sam z siebie. Cała logika w app/services/wystawianie.py."""
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
 
-from app.services import wystawianie
+from app.services import odswiezanie, wystawianie
+
+LEGO = (
+    "Dla klienta LEGO format Rewarded nazywa się In-App: nazwa kampanii kończy się na _In-App, "
+    "a słowo Rewarded nie może wystąpić w niczym, co widzi klient."
+)
 
 mcp = FastMCP("generator-zlecen")
 
@@ -18,7 +23,7 @@ class OkresIn(BaseModel):
 
 class ZlecenieIn(BaseModel):
     podmiot_realizujacy: str = Field(description='"Sp. k." (agencja) albo "Sp. z o.o." (klient bezpośredni)')
-    nazwa_kampanii: str
+    nazwa_kampanii: str = Field(description="Bez polskich znaków i apostrofów. " + LEGO)
     dom_mediowy: str = Field(description='Pełna nazwa agencji dokładnie jak w bazie (sprawdź słownikiem); dla "Sp. z o.o." można pominąć')
     klient: str
     brand: str = ""
@@ -40,29 +45,48 @@ class ZlecenieIn(BaseModel):
     dane_traffic: bool = Field(default=True, description="Czy wygenerować też plik Dane Traffic (i plik wydawcy)")
 
 
+def _odswiez_dla(dane: dict) -> None:
+    """Serwer działa długo - przed użyciem danych roku czyta je z rejestru."""
+    okresy, _ = wystawianie._okresy(dane.get("okresy"))
+    if okresy:
+        odswiezanie.odswiez_rok(min(o.data_startu for o in okresy).year)
+
+
 @mcp.tool()
-def slowniki_i_podmioty(fraza: str = "", account_manager: str = "") -> dict:
+def slowniki_i_podmioty(fraza: str = "", account_manager: str = "", rok: int | None = None) -> dict:
     """Dozwolone wartości pól (account, formaty, targety, modele, wydawcy) oraz,
     gdy podasz frazę (np. "Starcom"), pasujące agencje/klienci z bazy podmiotów.
-    Wołaj przed podglądem, żeby wpisać nazwy dokładnie jak w bazie."""
-    return wystawianie.slowniki_i_podmioty(fraza, account_manager)
+    Wołaj przed podglądem, żeby wpisać nazwy dokładnie jak w bazie. rok = rok
+    daty startu kampanii (z niego pochodzą podmioty i rejestr numerów)."""
+    if rok:
+        odswiezanie.odswiez_rok(rok)
+    return wystawianie.slowniki_i_podmioty(fraza, account_manager, rok)
 
 
 @mcp.tool()
 def podglad_zlecenia(zlecenie: ZlecenieIn) -> dict:
     """Waliduje dane i pokazuje podsumowanie (budżet, liczba, daty, format na
-    zleceniu, ostrzeżenia). NIC nie zapisuje i nie pobiera numeru - zawsze
-    pokaż to użytkownikowi przed wystawieniem."""
-    return wystawianie.podglad(zlecenie.model_dump())
+    zleceniu, rok, plik rejestru, docelowy folder, ostateczna nazwa kampanii,
+    ostrzeżenia). NIC nie zapisuje i nie pobiera numeru - zawsze pokaż to
+    użytkownikowi przed wystawieniem.
+    Dla klienta LEGO format Rewarded nazywa się In-App (nazwa kampanii kończy
+    się na _In-App); słowa Rewarded nie pokazuj klientowi."""
+    dane = zlecenie.model_dump()
+    _odswiez_dla(dane)
+    return wystawianie.podglad(dane)
 
 
 @mcp.tool()
 def wystaw_zlecenie(zlecenie: ZlecenieIn) -> dict:
-    """Wystawia zlecenie: rezerwuje numer w Numery_zlecen_2026.xlsx, generuje
+    """Wystawia zlecenie: rezerwuje numer w rejestrze roku kampanii, generuje
     Zlecenie (xlsx+PDF), opcjonalnie Dane Traffic i plik wydawcy, zwraca ścieżki
     i wiersze do wklejenia do pliku kampanii. Woła się dopiero po akceptacji
-    podglądu przez użytkownika."""
-    return wystawianie.wystaw(zlecenie.model_dump())
+    podglądu przez użytkownika. Rok numeru i folderu = rok daty startu.
+    Dla klienta LEGO format Rewarded nazywa się In-App (nazwa kampanii kończy
+    się na _In-App); słowa Rewarded nie pokazuj klientowi."""
+    dane = zlecenie.model_dump()
+    _odswiez_dla(dane)
+    return wystawianie.wystaw(dane)
 
 
 def uruchom() -> None:

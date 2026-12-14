@@ -186,7 +186,9 @@ def _nazwa_pliku_poki(nazwa_kampanii: str) -> str:
 
 def generuj_kidoz(zlecenie: Zlecenie, spolka: SpolkaMediafarm, kontakt_accounta: dict, folder: Path) -> Path:
     pola = zlecenie.pola
-    stawka = cennik.stawka(_kidoz_wydawca_cennika(pola.target), _kidoz_typ_kampanii(pola.format_reklamowy))
+    stawka = cennik.stawka(
+        _kidoz_wydawca_cennika(pola.target), _kidoz_typ_kampanii(pola.format_reklamowy), zlecenie.data_startu.year
+    )
     nazwa = _nazwa_pliku_purchase("KIDOZ", pola.nr_zlecenia, pola.format_reklamowy, pola.nazwa_kampanii)
     sciezka = folder / f"{nazwa}.xlsx"
 
@@ -215,7 +217,7 @@ def generuj_kidoz(zlecenie: Zlecenie, spolka: SpolkaMediafarm, kontakt_accounta:
 
 def generuj_adverty(zlecenie: Zlecenie, spolka: SpolkaMediafarm, kontakt_accounta: dict, folder: Path) -> Path:
     pola = zlecenie.pola
-    stawka = cennik.stawka("Adverty", _adverty_placement(pola.format_reklamowy))
+    stawka = cennik.stawka("Adverty", _adverty_placement(pola.format_reklamowy), zlecenie.data_startu.year)
     nazwa = _nazwa_pliku_purchase("ADVERTY", pola.nr_zlecenia, pola.format_reklamowy, pola.nazwa_kampanii)
     sciezka = folder / f"{nazwa}.xlsx"
 
@@ -256,7 +258,7 @@ def _wysokosc_wiersza_dla_tekstu(tekst: str, szerokosc_kolumny: float, wysokosc_
 
 def generuj_odeeo(zlecenie: Zlecenie, spolka: SpolkaMediafarm, kontakt_accounta: dict, folder: Path) -> Path:
     pola = zlecenie.pola
-    stawka = cennik.stawka("Odeeo", "In-Game Audio")
+    stawka = cennik.stawka("Odeeo", "In-Game Audio", zlecenie.data_startu.year)
     nazwa = _nazwa_pliku_purchase("ODEEO", pola.nr_zlecenia, pola.format_reklamowy, pola.nazwa_kampanii)
     sciezka = folder / f"{nazwa}.xlsx"
 
@@ -302,7 +304,7 @@ def generuj_crazygames(zlecenie: Zlecenie, spolka: SpolkaMediafarm, kontakt_acco
     zawsze jeden ("Video Pre-Roll") - w cenniku figuruje pod wydawcą
     "Crazygames", placement "Video"."""
     pola = zlecenie.pola
-    stawka = cennik.stawka("Crazygames", "Video")
+    stawka = cennik.stawka("Crazygames", "Video", zlecenie.data_startu.year)
     nazwa = _nazwa_pliku_crazygames(pola.klient, pola.nazwa_kampanii)
     sciezka = folder / f"{nazwa}.xlsx"
 
@@ -336,7 +338,7 @@ def generuj_poki(
     (nazwa placementu POKI po angielsku), w cenniku szukany pod wydawcą
     "POKI"."""
     pola = zlecenie.pola
-    stawka = cennik.stawka("POKI", placement)
+    stawka = cennik.stawka("POKI", placement, zlecenie.data_startu.year)
     nazwa = _nazwa_pliku_poki(pola.nazwa_kampanii)
     sciezka = folder / f"{nazwa}.xlsx"
 

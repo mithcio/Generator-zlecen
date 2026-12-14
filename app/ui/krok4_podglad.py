@@ -4,6 +4,7 @@ from app.models.kampania import PolaWspolne
 from app.models.podmiot import DanePodmiotu
 from app.models.zlecenie import Zlecenie
 from app.services import lookup_podmiotu as lp
+from app.services import nazwy_kampanii, numeracja, sciezki
 from app.services.eksport_nazwy import folder_zlecenia, nazwa_pliku_zlecenie
 from app.services.eksport_wiersza import zbuduj_wiersze_do_wklejenia_per_okres
 from app.services.generator_pdf import generuj_pdf
@@ -43,8 +44,10 @@ def zbuduj_zlecenie(stan) -> tuple[Zlecenie | None, list[str]]:
     pola = PolaWspolne(
         account_manager=stan.account_manager,
         podmiot_realizujacy=stan.podmiot_realizujacy,
-        nr_zlecenia=stan.nr_zlecenia,
-        nazwa_kampanii=stan.nazwa_kampanii,
+        nr_zlecenia=stan.nr_zlecenia or numeracja.NR_TYMCZASOWY,
+        nazwa_kampanii=nazwy_kampanii.nazwa_kampanii(
+            stan.nazwa_kampanii, stan.klient, stan.brand, stan.format_reklamowy
+        ),
         dom_mediowy=stan.dom_mediowy,
         klient=stan.klient,
         brand=stan.brand,
@@ -71,11 +74,11 @@ def dane_pomocnicze(stan) -> tuple[DanePodmiotu, object, dict, str | None]:
     Nie wybucha, gdy dom_mediowy nie ma jeszcze wpisu w bazie podmiotów —
     zwraca puste dane fakturowe + ostrzeżenie do pokazania w UI zamiast
     zepsutego dokumentu bez wyjaśnienia."""
-    podmiot = lp.znajdz_podmiot(stan.account_manager, stan.dom_mediowy, stan.klient)
+    podmiot = lp.znajdz_podmiot(stan.account_manager, stan.dom_mediowy, stan.klient, stan.rok)
     ostrzezenie = None
     if podmiot is None:
         ostrzezenie = (
-            f"Nie znaleziono „{stan.dom_mediowy}” w bazie podmiotów dla accounta "
+            f"Nie znaleziono „{stan.dom_mediowy}” w bazie podmiotów {stan.rok} dla accounta "
             f"{stan.account_manager}. Dane fakturowe w dokumencie będą puste — "
             "uzupełnij je ręcznie przed wysłaniem zlecenia."
         )
@@ -85,6 +88,34 @@ def dane_pomocnicze(stan) -> tuple[DanePodmiotu, object, dict, str | None]:
     spolka = lp.spolka_mediafarm(stan.podmiot_realizujacy)
     kontakt = lp.kontakt_accounta(stan.account_manager)
     return podmiot, spolka, kontakt, ostrzezenie
+
+
+def przydziel_numer(stan, ostrzezenia: list | None = None) -> bool:
+    """Ustawia stan.nr_zlecenia (nadaje albo rezerwuje wpisany). Zwraca True,
+    gdy numer zarezerwowano teraz. Folder roku sprawdzany jest PRZED
+    rezerwacją, żeby nie zająć numeru, którego nie da się zapisać."""
+    numer = stan.nr_zlecenia
+    if numer and numer == stan.nr_zlecenia_automatyczny and numeracja.rok_numeru(numer) != stan.rok:
+        numer = ""  # po zmianie dat na inny rok poprzedni numer nie pasuje
+    sciezki.folder_bazowy(stan.account_manager, stan.rok)
+    nowy, zarezerwowano = numeracja.przydziel_numer(
+        numer, stan.podmiot_realizujacy, stan.account_manager, stan.rok, ostrzezenia
+    )
+    if not numer:
+        stan.nr_zlecenia_automatyczny = nowy
+    stan.nr_zlecenia = nowy
+    return zarezerwowano
+
+
+def zwolnij_po_bledzie(stan, zarezerwowano: bool) -> None:
+    if not zarezerwowano:
+        return
+    try:
+        numeracja.zwolnij_numer(stan.nr_zlecenia, stan.podmiot_realizujacy, stan.account_manager)
+    except numeracja.BladNumeracji:
+        return  # numer zostaje zajęty - widać go w stan.nr_zlecenia
+    if stan.nr_zlecenia == stan.nr_zlecenia_automatyczny:
+        stan.nr_zlecenia, stan.nr_zlecenia_automatyczny = "", None
 
 
 def buduj(kreator) -> ft.Control:
@@ -114,6 +145,11 @@ def buduj(kreator) -> ft.Control:
             )
         )
 
+    tresc.append(ft.Text(
+        f"Rok zlecenia: {stan.rok} (z daty startu). "
+        + (f"Numer: {stan.nr_zlecenia}." if stan.nr_zlecenia else "Numer zostanie nadany przy generowaniu."),
+        size=12, color=ft.Colors.GREY_700,
+    ))
     layout = zbuduj_layout(zlecenie, podmiot, spolka, kontakt, stan.zlecenie_nadpisania)
     tresc.append(_render_layout(layout, stan, kreator))
 
@@ -126,26 +162,34 @@ def buduj(kreator) -> ft.Control:
         kreator.odswiez()
 
     def generuj(e: ft.Event) -> None:
-        # Numer jest już zarezerwowany od kroku 2 (numeracja.zarezerwuj_numer) —
-        # tu tylko generujemy pliki Zlecenie (xlsx+PDF). Dane Traffic to osobny
-        # plik, generowany niezależnie w kroku 5.
-        folder = folder_zlecenia(stan.nr_zlecenia)
-        nazwa_pliku = nazwa_pliku_zlecenie(stan.nr_zlecenia, stan.nazwa_kampanii)
+        # Numer jest rezerwowany dopiero tutaj - rok (czyli rejestr) wynika z
+        # daty startu. Dane Traffic to osobny plik, generowany w kroku 5.
+        ostrzezenia: list[str] = []
         try:
+            zarezerwowano = przydziel_numer(stan, ostrzezenia)
+        except (numeracja.BladNumeracji, sciezki.BladSciezek) as err:
+            kreator.pokaz_blad([str(err)])
+            return
+        gotowe, _ = zbuduj_zlecenie(stan)
+        try:
+            folder = folder_zlecenia(stan.nr_zlecenia, stan.account_manager)
+            nazwa_pliku = nazwa_pliku_zlecenie(stan.nr_zlecenia, gotowe.pola.nazwa_kampanii)
             sciezka_xlsx = generuj_xlsx(
-                zlecenie, podmiot, spolka, kontakt, folder / f"{nazwa_pliku}.xlsx",
+                gotowe, podmiot, spolka, kontakt, folder / f"{nazwa_pliku}.xlsx",
                 nadpisania=stan.zlecenie_nadpisania,
             )
             sciezka_pdf = generuj_pdf(
-                zlecenie, podmiot, spolka, kontakt, folder / f"{nazwa_pliku}.pdf",
+                gotowe, podmiot, spolka, kontakt, folder / f"{nazwa_pliku}.pdf",
                 nadpisania=stan.zlecenie_nadpisania,
             )
-        except OSError as err:
+        except (OSError, sciezki.BladSciezek) as err:
+            zwolnij_po_bledzie(stan, zarezerwowano)
             kreator.pokaz_blad([f"Nie udało się zapisać plików: {err}"])
             return
         stan.zlecenie_wygenerowane = (str(folder), str(sciezka_xlsx), str(sciezka_pdf))
-        stan.numer_automatyczny_aktywny = False
         kreator.odswiez()
+        if ostrzezenia:
+            kreator.pokaz_blad(ostrzezenia, tytul="Uwaga")
 
     tresc.append(
         ft.Row(
@@ -180,7 +224,13 @@ def buduj(kreator) -> ft.Control:
         )
     if stan.pokaz_wiersze_kampanii:
         tresc.append(ft.Divider())
-        tresc.append(widok_wierszy_do_wklejenia(zlecenie))
+        if stan.nr_zlecenia:
+            tresc.append(widok_wierszy_do_wklejenia(zlecenie))
+        else:
+            tresc.append(ft.Text(
+                "Wiersze pojawią się po kliknięciu „Generuj zlecenie” - wtedy zlecenie dostaje numer.",
+                color=ft.Colors.ORANGE_800,
+            ))
 
     tresc.append(
         ft.Row(

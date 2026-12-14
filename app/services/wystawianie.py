@@ -4,7 +4,7 @@ Claude mógł wystawić zlecenie z maila/xlsx; nie zależy od pakietu mcp, więc
 się to testować zwykłym pytestem.
 
 Dwie operacje: podglad() - walidacja i podsumowanie, nic nie zapisuje i nie
-pobiera numeru; wystaw() - rezerwuje numer w Numery_zlecen_2026.xlsx (numer
+pobiera numeru; wystaw() - rezerwuje numer w rejestrze roku kampanii (numer
 nadany automatycznie ALBO podany ręcznie - w obu przypadkach zapis jest
 potwierdzany odczytem pliku), generuje pliki (Zlecenie xlsx+PDF, opcjonalnie
 Dane Traffic i plik wydawcy) i zwraca wiersze do wklejenia do pliku kampanii.
@@ -14,8 +14,8 @@ from datetime import date, datetime
 
 from app.models.dane_traffic import DaneTraffic
 from app.models.okres import Okres
-from app.services import cennik, generator_wydawcy, lookup_podmiotu as lp, numeracja, ustawienia
-from app.services.eksport_nazwy import folder_zlecenia, nazwa_pliku_dane_traffic, nazwa_pliku_zlecenie
+from app.services import cennik, generator_wydawcy, lookup_podmiotu as lp, numeracja, sciezki, ustawienia
+from app.services.eksport_nazwy import folder_zlecenia, nazwa_pliku_dane_traffic, nazwa_pliku_zlecenie, oczysc_nazwe
 from app.services.eksport_wiersza import zbuduj_wiersze_do_wklejenia_per_okres
 from app.services.generator_dane_traffic import generuj_dane_traffic
 from app.services.generator_pdf import generuj_pdf
@@ -28,7 +28,7 @@ from app.templates.zlecenie_layout import format_na_zleceniu
 from app.ui.krok4_podglad import dane_pomocnicze, zbuduj_zlecenie
 from app.ui.stan import StanKreatora
 
-NR_TYMCZASOWY = "(zostanie nadany przy wystawieniu)"
+NR_TYMCZASOWY = numeracja.NR_TYMCZASOWY
 PODMIOTY_REALIZUJACE = ["Sp. k.", "Sp. z o.o."]
 WYDAWCY = ["brak", "KIDOZ", "ODEEO", "ADVERTY", "CRAZYGAMES", "POKI"]
 
@@ -67,7 +67,7 @@ def _okresy(lista) -> tuple[list[Okres], list[str]]:
 def _stan(dane: dict) -> tuple[StanKreatora, list[str]]:
     bledy: list[str] = []
     st = StanKreatora()
-    st.account_manager = dane.get("account_manager") or ustawienia.wczytaj().get("domyslny_account_manager") or ""
+    st.account_manager = dane.get("account_manager") or sciezki.konto_uzytkownika()
     st.podmiot_realizujacy = dane.get("podmiot_realizujacy") or ""
     klient = dane.get("klient") or ""
     dom = dane.get("dom_mediowy") or ""
@@ -104,25 +104,26 @@ def _stan(dane: dict) -> tuple[StanKreatora, list[str]]:
     return st, bledy
 
 
-def rejestr_info() -> dict:
+def rejestr_info(account_manager: str | None = None, rok: int | None = None) -> dict:
     """Którego pliku ustawień i rejestru numerów używa TEN proces (serwer MCP
     może czytać inne ustawienia niż okno aplikacji) oraz jak wygląda rejestr:
     ostatni zajęty i następny wolny numer. Tylko odczyt."""
     info = {"plik_ustawien": ustawienia.plik_ustawien()}
     try:
-        info.update(numeracja.stan_rejestru())
+        info.update(numeracja.stan_rejestru(account_manager or sciezki.konto_uzytkownika(), rok or date.today().year))
     except Exception as err:  # brak ścieżki, plik zajęty, zła zakładka...
         info["blad"] = str(err)
     return info
 
 
-def slowniki_i_podmioty(fraza: str = "", account_manager: str = "") -> dict:
+def slowniki_i_podmioty(fraza: str = "", account_manager: str = "", rok: int | None = None) -> dict:
     """Dozwolone wartości pól + (gdy podano frazę) pasujące domy mediowe /
     klienci z bazy podmiotów danego accounta - żeby wpisać nazwy dokładnie
     tak, jak są w bazie (po nich działa lookup danych fakturowych)."""
     slowniki = lp.slowniki()
     domyslny = ustawienia.wczytaj().get("domyslny_account_manager")
-    account = account_manager or domyslny or ""
+    account = account_manager or sciezki.konto_uzytkownika()
+    rok = rok or date.today().year
     wynik = {
         "accounty": lp.lista_accountow(),
         "domyslny_account_manager": domyslny,
@@ -132,13 +133,14 @@ def slowniki_i_podmioty(fraza: str = "", account_manager: str = "") -> dict:
         "modele_sprzedazy": slowniki.get("model_sprzedazy", []),
         "wydawcy_zewnetrzni": WYDAWCY,
         "placementy_poki": generator_wydawcy.PLACEMENTY_POKI,
-        "rejestr_numerow": rejestr_info(),
+        "rok": rok,
+        "rejestr_numerow": rejestr_info(account, rok),
     }
     if fraza and account:
         f = fraza.casefold()
         trafienia = []
-        for nazwa, podmiot in lp.podmioty_dla_accounta(account).items():
-            klienci = lp.klienci_dla_agencji(account, nazwa)
+        for nazwa, podmiot in lp.podmioty_dla_accounta(account, rok).items():
+            klienci = lp.klienci_dla_agencji(account, nazwa, rok)
             pasujacy = [k for k in klienci if f in k.casefold()]
             if f in nazwa.casefold() or pasujacy:
                 trafienia.append({
@@ -163,25 +165,45 @@ def _ostrzezenia(stan: StanKreatora, ostrzezenie_podmiotu: str | None) -> list[s
     return ost
 
 
+def _uwagi_folderu(folder, poprawiony_z) -> list[str]:
+    if not poprawiony_z:
+        return []
+    return [f"Folder z Ustawień „{poprawiony_z}” nie istnieje - użyto „{folder}”. Zapisz tę ścieżkę w Ustawieniach."]
+
+
 def podglad(dane: dict) -> dict:
     stan, bledy = _stan(dane)
     zlecenie, bledy_zlecenia = zbuduj_zlecenie(stan)
     bledy += bledy_zlecenia
     if bledy or zlecenie is None:
         return {"ok": False, "bledy": bledy}
+    rok = stan.rok
     try:
         podmiot, _, _, ostrzezenie = dane_pomocnicze(stan)
-    except lp.BrakDanychMediafarm as err:
+        sciezki.rejestr(stan.account_manager, rok)
+        folder_roku, poprawiony_z = sciezki.folder_bazowy(stan.account_manager, rok)
+    except (lp.BrakDanychMediafarm, sciezki.BladSciezek) as err:
         return {"ok": False, "bledy": [str(err)]}
+    rejestr = rejestr_info(stan.account_manager, rok)
+    numer = stan.nr_zlecenia
+    if numer == NR_TYMCZASOWY:  # tylko podgląd - nic nie rezerwujemy
+        numer = (rejestr.get(numeracja.PREFIKSY[stan.podmiot_realizujacy]) or {}).get("nastepny_wolny") or "?"
+    ostrzezenia = _ostrzezenia(stan, ostrzezenie) + _uwagi_folderu(folder_roku, poprawiony_z)
+    if zlecenie.pola.nazwa_kampanii != stan.nazwa_kampanii:
+        ostrzezenia.append(
+            f"Nazwa kampanii zmieniona na „{zlecenie.pola.nazwa_kampanii}” (było „{stan.nazwa_kampanii}”)."
+        )
     return {
         "ok": True,
-        "nr_zlecenia": stan.nr_zlecenia if stan.nr_zlecenia != NR_TYMCZASOWY else NR_TYMCZASOWY,
-        "ostrzezenia": _ostrzezenia(stan, ostrzezenie),
-        "rejestr_numerow": rejestr_info(),
+        "nr_zlecenia": stan.nr_zlecenia,
+        "rok": rok,
+        "docelowy_folder": str(folder_roku / oczysc_nazwe(str(numer))),
+        "ostrzezenia": ostrzezenia,
+        "rejestr_numerow": rejestr,
         "podsumowanie": {
             "account_manager": stan.account_manager,
             "podmiot_realizujacy": stan.podmiot_realizujacy,
-            "nazwa_kampanii": stan.nazwa_kampanii,
+            "nazwa_kampanii": zlecenie.pola.nazwa_kampanii,
             "dom_mediowy": stan.dom_mediowy,
             "klient": stan.klient,
             "target": stan.target,
@@ -214,25 +236,23 @@ def wystaw(dane: dict) -> dict:
     # więc ktoś inny mógł wziąć ten sam. Numer zajęty przez kogoś innego albo
     # spoza rejestru kończy się błędem, zanim powstanie jakikolwiek plik.
     automatyczny = stan.nr_zlecenia == NR_TYMCZASOWY
+    uwagi_numeru: list[str] = []
     try:
-        if automatyczny:
-            stan.nr_zlecenia = numeracja.zarezerwuj_numer(stan.podmiot_realizujacy, stan.account_manager)
-            zarezerwowano = True
-        else:
-            # True = zajęty dopiero teraz (wolno go oddać, gdy generowanie padnie);
-            # False = już był na tego account managera (nie ruszamy).
-            zarezerwowano = numeracja.zajmij_numer(
-                stan.nr_zlecenia, stan.podmiot_realizujacy, stan.account_manager
-            )
-    except numeracja.BladNumeracji as err:
+        # Folder i dane przed rezerwacją - brak ścieżki roku nie może zająć numeru.
+        folder_roku, poprawiony_z = sciezki.folder_bazowy(stan.account_manager, stan.rok)
+        # zarezerwowano: True = zajęty dopiero teraz (wolno go oddać, gdy
+        # generowanie padnie); False = już był na tego account managera.
+        stan.nr_zlecenia, zarezerwowano = numeracja.przydziel_numer(
+            stan.nr_zlecenia, stan.podmiot_realizujacy, stan.account_manager, stan.rok, uwagi_numeru
+        )
+    except (numeracja.BladNumeracji, sciezki.BladSciezek) as err:
         return {"ok": False, "bledy": [str(err)]}
-    if automatyczny:
-        zlecenie, _ = zbuduj_zlecenie(stan)
+    zlecenie, _ = zbuduj_zlecenie(stan)
 
     try:
         podmiot, spolka, kontakt, ostrzezenie = dane_pomocnicze(stan)
-        folder = folder_zlecenia(stan.nr_zlecenia)
-        nazwa = nazwa_pliku_zlecenie(stan.nr_zlecenia, stan.nazwa_kampanii)
+        folder = folder_zlecenia(stan.nr_zlecenia, stan.account_manager)
+        nazwa = nazwa_pliku_zlecenie(stan.nr_zlecenia, zlecenie.pola.nazwa_kampanii)
         pliki = [
             generuj_xlsx(zlecenie, podmiot, spolka, kontakt, folder / f"{nazwa}.xlsx",
                          nadpisania=stan.zlecenie_nadpisania),
@@ -243,7 +263,7 @@ def wystaw(dane: dict) -> dict:
         zwolniono = False
         if zarezerwowano:
             try:
-                numeracja.zwolnij_numer(stan.nr_zlecenia, stan.podmiot_realizujacy)
+                numeracja.zwolnij_numer(stan.nr_zlecenia, stan.podmiot_realizujacy, stan.account_manager)
                 zwolniono = True
             except Exception:
                 pass
@@ -253,7 +273,7 @@ def wystaw(dane: dict) -> dict:
             "numer_zwolniony": zwolniono,
         }
 
-    ostrzezenia = _ostrzezenia(stan, ostrzezenie)
+    ostrzezenia = _ostrzezenia(stan, ostrzezenie) + uwagi_numeru + _uwagi_folderu(folder_roku, poprawiony_z)
     if dane.get("dane_traffic", True):
         try:
             dane_traffic = DaneTraffic(
@@ -261,7 +281,7 @@ def wystaw(dane: dict) -> dict:
             )
             pliki.append(generuj_dane_traffic(
                 zlecenie, dane_traffic,
-                folder / f"{nazwa_pliku_dane_traffic(stan.klient, stan.brand, stan.nr_zlecenia)}.xlsx",
+                folder / f"{nazwa_pliku_dane_traffic(stan.nr_zlecenia, zlecenie.pola.nazwa_kampanii)}.xlsx",
             ))
             if stan.wydawca_zewnetrzny == "POKI":
                 pliki.append(generator_wydawcy.generuj_poki(zlecenie, spolka, kontakt, folder, stan.poki_placement))
@@ -275,7 +295,8 @@ def wystaw(dane: dict) -> dict:
         "nr_zlecenia": stan.nr_zlecenia,
         "numer_nadany_automatycznie": automatyczny,
         "numer_w_rejestrze": True,  # zapis potwierdzony odczytem pliku
-        "rejestr_numerow": numeracja.sciezka_rejestru(),
+        "rok": stan.rok,
+        "rejestr_numerow": numeracja.sciezka_rejestru(stan.account_manager, stan.rok),
         "folder": str(folder),
         "pliki": [str(p) for p in pliki],
         "ostrzezenia": ostrzezenia,
