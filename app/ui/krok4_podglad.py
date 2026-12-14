@@ -255,7 +255,8 @@ def widok_wierszy_do_wklejenia(zlecenie: Zlecenie) -> ft.Control:
         ft.Column(
             [
                 ft.Text(
-                    f"Okres: {okres.data_startu.strftime('%d.%m.%Y')} – {okres.data_konca.strftime('%d.%m.%Y')}",
+                    f"Okres: {okres.data_startu.strftime('%d.%m.%Y')} – {okres.data_konca.strftime('%d.%m.%Y')}"
+                    f" → plik kampanii {okres.data_startu.year}",
                     size=12,
                     weight=ft.FontWeight.W_500,
                     color=ft.Colors.GREY_700,
@@ -271,7 +272,7 @@ def widok_wierszy_do_wklejenia(zlecenie: Zlecenie) -> ft.Control:
             ft.Text("Wiersz(e) do wklejenia do pliku z kampaniami", weight=ft.FontWeight.BOLD),
             ft.Text(
                 "Osobne pole na każdy miesiąc — wklej do właściwej zakładki miesięcznej "
-                "pliku kampanii (kolumny A–O; kolumnę Liczba liczy sam plik). Kliknij w pole, "
+                "pliku kampanii z roku tego okresu (kolumny A–O; kolumnę Liczba liczy sam plik). Kliknij w pole, "
                 "zaznacz całość (Ctrl+A) i skopiuj (Ctrl+C).",
                 size=12,
                 color=ft.Colors.GREY_700,

@@ -125,3 +125,16 @@ def test_okres_dluzszy_niz_miesiac_daje_ostrzezenie(tmp_path, monkeypatch):
     monkeypatch.setattr(ustawienia, "DATA_PLIK", tmp_path / "ustawienia.json")
     zlecenie = _zlecenie([Okres(date(2026, 1, 15), date(2026, 2, 15), 1.0)])
     assert any("więcej niż jeden miesiąc" in o for o in ostrzezenia_wierszy(zlecenie))
+
+
+def test_wiersz_jest_sprawdzany_z_lista_pliku_swojego_roku(tmp_path, monkeypatch):
+    monkeypatch.setattr(ustawienia, "DATA_PLIK", tmp_path / "ustawienia.json")
+    ustawienia.zapisz(sciezki={"Igor Samul": {"2027": {
+        "sciezka_numery_zlecen": str(tmp_path / "Numery_zlecen_2027.xlsx")}}})
+    _plik_kampanii(tmp_path)
+    grudzien = Okres(date(2026, 12, 1), date(2026, 12, 31), 1.0)
+    styczen = Okres(date(2027, 1, 1), date(2027, 1, 31), 1.0)
+
+    assert listy_kampanii.sprawdz_wiersze(
+        [(2026, _wiersze(_zlecenie([grudzien], format_reklamowy="In-App"))[0])], "Igor Samul") == []
+    assert ostrzezenia_wierszy(_zlecenie([grudzien, styczen])) == []

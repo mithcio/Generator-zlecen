@@ -46,12 +46,13 @@ def wczytaj_listy(plik: Path) -> dict[str, set[str]] | None:
     }
 
 
-def sprawdz_wiersze(wiersze: list[str], konto: str | None, lata) -> list[str]:
-    """Ostrzeżenia o wartościach spoza list. Sprawdza pliki kampanii wszystkich
-    lat kampanii - nie zakłada, do którego pliku trafi który wiersz."""
-    komorki = [w.split("\t") for w in wiersze]
+def sprawdz_wiersze(wiersze: list[tuple[int, str]], konto: str | None) -> list[str]:
+    """Ostrzeżenia o wartościach spoza list. `wiersze` to (rok okresu, wiersz):
+    każdy wiersz trafia do pliku kampanii swojego roku, więc z listami tego
+    pliku jest porównywany."""
     ostrzezenia: list[str] = []
-    for rok in sorted(lata):
+    for rok in sorted({rok for rok, _ in wiersze}):
+        komorki = [w.split("\t") for r, w in wiersze if r == rok]
         plik = plik_kampanii(konto, rok)
         try:
             listy = wczytaj_listy(plik) if plik else None

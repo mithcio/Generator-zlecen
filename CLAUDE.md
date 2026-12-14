@@ -57,6 +57,8 @@ Przejściowa = TAK tylko gdy ta sama kampania ma okres w późniejszym miesiącu
 w ostatnim miesiącu i przy jednym miesiącu NIE. LEGO City Q1 (styczeń, luty,
 marzec) = TAK, TAK, NIE - nigdy „TAK dla wszystkich”. Jedyne źródło:
 `app/services/przejsciowa.py`, strażnik: `app/tests/test_przejsciowa.py`.
+Kampania przez przełom roku: każdy wiersz trafia do pliku kampanii roku
+swojego okresu (grudzień 2026 do 2026, styczeń 2027 do 2027).
 Eksport wiersza to kolumny A-O; P to formuła pliku kampanii. Plików kampanii
 generator tylko czyta. Gdy reguła pliku jest niejasna, pytaj właściciela.
 

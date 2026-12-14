@@ -142,9 +142,8 @@ def ostrzezenia_wierszy(zlecenie: Zlecenie) -> list[str]:
         for o in zlecenie.okresy
         if (o.data_startu.year, o.data_startu.month) != (o.data_konca.year, o.data_konca.month)
     ]
-    wiersze = [w for _, w in zbuduj_wiersze_do_wklejenia_per_okres(zlecenie)]
-    lata = {o.data_startu.year for o in zlecenie.okresy}
-    return ostrzezenia + listy_kampanii.sprawdz_wiersze(wiersze, zlecenie.pola.account_manager, lata)
+    wiersze = [(o.data_startu.year, w) for o, w in zbuduj_wiersze_do_wklejenia_per_okres(zlecenie)]
+    return ostrzezenia + listy_kampanii.sprawdz_wiersze(wiersze, zlecenie.pola.account_manager)
 
 
 def zbuduj_wiersze_do_wklejenia(

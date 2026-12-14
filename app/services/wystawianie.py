@@ -303,7 +303,8 @@ def wystaw(dane: dict) -> dict:
         "pliki": [str(p) for p in pliki],
         "ostrzezenia": ostrzezenia,
         "wiersze_do_pliku_kampanii": [
-            {"okres": f"{o.data_startu:%d.%m.%Y}-{o.data_konca:%d.%m.%Y}", "wiersz": w}
+            {"okres": f"{o.data_startu:%d.%m.%Y}-{o.data_konca:%d.%m.%Y}", "wiersz": w,
+             "plik_kampanii_rok": o.data_startu.year}
             for o, w in zbuduj_wiersze_do_wklejenia_per_okres(zlecenie)
         ],
     }
