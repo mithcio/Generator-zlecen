@@ -6,7 +6,7 @@ from app.models.zlecenie import Zlecenie
 from app.services import lookup_podmiotu as lp
 from app.services import nazwy_kampanii, numeracja, sciezki
 from app.services.eksport_nazwy import folder_zlecenia, nazwa_pliku_zlecenie
-from app.services.eksport_wiersza import zbuduj_wiersze_do_wklejenia_per_okres
+from app.services.eksport_wiersza import ostrzezenia_wierszy, zbuduj_wiersze_do_wklejenia_per_okres
 from app.services.generator_pdf import generuj_pdf
 from app.services.generator_xlsx import generuj_xlsx
 from app.services.walidacja import waliduj_zlecenie
@@ -271,12 +271,12 @@ def widok_wierszy_do_wklejenia(zlecenie: Zlecenie) -> ft.Control:
             ft.Text("Wiersz(e) do wklejenia do pliku z kampaniami", weight=ft.FontWeight.BOLD),
             ft.Text(
                 "Osobne pole na każdy miesiąc — wklej do właściwej zakładki miesięcznej "
-                "pliku kampanii. Kolumna Liczba to formuła (nie zamrożona wartość) — policzy "
-                "się poprawnie z budżetu i kosztu w miejscu, gdzie wkleisz. Kliknij w pole, "
+                "pliku kampanii (kolumny A–O; kolumnę Liczba liczy sam plik). Kliknij w pole, "
                 "zaznacz całość (Ctrl+A) i skopiuj (Ctrl+C).",
                 size=12,
                 color=ft.Colors.GREY_700,
             ),
+            *[ft.Text(f"⚠ {o}", size=12, color=ft.Colors.ORANGE_900) for o in ostrzezenia_wierszy(zlecenie)],
             *pola,
         ],
         spacing=10,

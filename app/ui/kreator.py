@@ -600,9 +600,8 @@ class Kreator:
             [
                 ft.Text("Język Excela", weight=ft.FontWeight.BOLD, size=12),
                 ft.Text(
-                    "Decyduje o nazwach funkcji w formule wklejanej do pliku kampanii "
-                    "(krok „Pokaż wiersz(e) do pliku kampanii”) - musi zgadzać się z "
-                    "wersją językową Excela na TYM komputerze, nie z wersją Windows.",
+                    "Decyduje o separatorze dziesiętnym w wierszu do pliku kampanii "
+                    "(przecinek albo kropka) - musi zgadzać się z Excelem na TYM komputerze.",
                     size=11,
                     color=ft.Colors.GREY_700,
                 ),

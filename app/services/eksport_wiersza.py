@@ -1,24 +1,19 @@
-"""Odwrotność parser_wiersza.py: buduje wiersz(e) gotowe do wklejenia z
-powrotem do pliku kampanii (jeden wiersz = jeden okres/miesiąc), w dokładnie
-tym samym układzie 15+1 kolumn, jakiego oczekuje parser przy wklejaniu:
+"""Odwrotność parser_wiersza.py: buduje wiersz(e) gotowe do wklejenia do pliku
+kampanii (jeden wiersz = jeden okres/miesiąc), dokładnie kolumny A-O:
 Nazwa Kampanii, DOM Mediowy, Klient, Zlecający, Target, Przejściowa, Format
 reklamowy, Podmiot realizujący, Uwagi, Model sprzedaży, Koszt jednostkowy,
-Nr_zlecenia, Budżet, Data startu, Data końca, Liczba.
+Nr_zlecenia, Budżet, Data startu, Data końca.
 
-Kolumna Liczba to formuła Excela, nie zamrożona wartość — ale wklejenie
-tekstu (nie natywne kopiuj-wklej Excela) NIE przesuwa referencji względem
-wiersza docelowego, więc zwykłe "=M2/K2*1000" zawsze wskazywałoby na wiersz 2,
-bez względu na to, gdzie faktycznie wkleisz. Zamiast tego formuła czyta własny
-wiersz przez ROW()+INDIRECT — poprawnie liczy niezależnie od miejsca wklejenia
-(potwierdzone testem w Excelu: kopiowanie całego wiersza gdziekolwiek indziej
-dalej liczy z właściwych, lokalnych komórek).
+Kolumna P (Liczba) to formuła tabeli w pliku kampanii - nie eksportujemy jej,
+żeby wklejenie jej nie nadpisało.
 """
 import re
 from datetime import date
 
 from app.models.okres import Okres
 from app.models.zlecenie import Zlecenie
-from app.services import ustawienia
+from app.services import listy_kampanii, ustawienia
+from app.services.przejsciowa import oblicz_przejsciowa
 
 # Accounty, u których nazwa kampanii w wierszu do pliku kampanii dostaje
 # przedrostek "rrrr.mm_" (miesiąc startu CAŁEJ kampanii, nie danego okresu -
@@ -48,22 +43,6 @@ def _fmt_liczba(x: float, jezyk_excel: str) -> str:
     return s.replace(".", ",") if jezyk_excel == "PL" else s
 
 
-def _formula_liczby(model_sprzedazy: str, jezyk_excel: str) -> str:
-    """Nazwy funkcji i separator argumentów zależą od językowej wersji
-    Excela, do której wiersz zostanie wklejony (ustawienie "Język Excela"
-    w Ustawieniach) - polski Excel nie rozpoznaje angielskich nazw funkcji
-    (IF/INDIRECT/ROW) ani przecinka jako separatora argumentów."""
-    if model_sprzedazy == "FF":
-        return "1"
-    mnoznik = "*1000" if model_sprzedazy == "CPM" else ""
-    if jezyk_excel == "PL":
-        return (
-            f'=JEŻELI(ADR.POŚR("K"&WIERSZ())=0;0;'
-            f'ADR.POŚR("M"&WIERSZ())/ADR.POŚR("K"&WIERSZ()){mnoznik})'
-        )
-    return f'=IF(INDIRECT("K"&ROW())=0,0,INDIRECT("M"&ROW())/INDIRECT("K"&ROW()){mnoznik})'
-
-
 def _zbuduj_wiersz(
     zlecenie: Zlecenie,
     okres: Okres,
@@ -71,12 +50,12 @@ def _zbuduj_wiersz(
     uwagi_wspolne: bool,
     klient_bezposredni_pole: str,
     prefiks_daty: bool,
+    przejsciowa: str,
 ) -> str:
     pola = zlecenie.pola
     nazwa_kampanii = (
         _nazwa_z_prefiksem(pola.nazwa_kampanii, zlecenie.data_startu) if prefiks_daty else pola.nazwa_kampanii
     )
-    przejsciowa = "TAK" if len(zlecenie.okresy) > 1 else "NIE"
     if pola.podmiot_realizujacy == "Sp. k.":
         dom_mediowy = pola.dom_mediowy
         klient = pola.klient
@@ -110,7 +89,6 @@ def _zbuduj_wiersz(
         _fmt_liczba(okres.budzet, jezyk_excel),
         okres.data_startu.strftime("%d.%m.%Y"),
         okres.data_konca.strftime("%d.%m.%Y"),
-        _formula_liczby(pola.model_sprzedazy, jezyk_excel),
     ]
     return "\t".join(str(k) if k is not None else "" for k in kolumny)
 
@@ -146,9 +124,27 @@ def zbuduj_wiersze_do_wklejenia_per_okres(
             prefiks_daty = biezace["domyslny_account_manager"] in ACCOUNTY_Z_PREFIKSEM_DATY
     posortowane = sorted(zlecenie.okresy, key=lambda o: o.data_startu)
     return [
-        (okres, _zbuduj_wiersz(zlecenie, okres, jezyk_excel, uwagi_wspolne, klient_bezposredni_pole, prefiks_daty))
-        for okres in posortowane
+        (
+            okres,
+            _zbuduj_wiersz(
+                zlecenie, okres, jezyk_excel, uwagi_wspolne, klient_bezposredni_pole, prefiks_daty, przejsciowa
+            ),
+        )
+        for okres, przejsciowa in zip(posortowane, oblicz_przejsciowa(posortowane))
     ]
+
+
+def ostrzezenia_wierszy(zlecenie: Zlecenie) -> list[str]:
+    """To, co właściciel ma zobaczyć przed wklejeniem wierszy do pliku kampanii."""
+    ostrzezenia = [
+        f"Okres {o.data_startu:%d.%m.%Y}–{o.data_konca:%d.%m.%Y} obejmuje więcej niż jeden miesiąc - "
+        "plik kampanii ma osobny wiersz na każdy miesiąc (rozbij okres na miesiące)."
+        for o in zlecenie.okresy
+        if (o.data_startu.year, o.data_startu.month) != (o.data_konca.year, o.data_konca.month)
+    ]
+    wiersze = [w for _, w in zbuduj_wiersze_do_wklejenia_per_okres(zlecenie)]
+    lata = {o.data_startu.year for o in zlecenie.okresy}
+    return ostrzezenia + listy_kampanii.sprawdz_wiersze(wiersze, zlecenie.pola.account_manager, lata)
 
 
 def zbuduj_wiersze_do_wklejenia(

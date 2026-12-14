@@ -16,7 +16,7 @@ from app.models.dane_traffic import DaneTraffic
 from app.models.okres import Okres
 from app.services import cennik, generator_wydawcy, lookup_podmiotu as lp, numeracja, sciezki, ustawienia
 from app.services.eksport_nazwy import folder_zlecenia, nazwa_pliku_dane_traffic, nazwa_pliku_zlecenie, oczysc_nazwe
-from app.services.eksport_wiersza import zbuduj_wiersze_do_wklejenia_per_okres
+from app.services.eksport_wiersza import ostrzezenia_wierszy, zbuduj_wiersze_do_wklejenia_per_okres
 from app.services.generator_dane_traffic import generuj_dane_traffic
 from app.services.generator_pdf import generuj_pdf
 from app.services.generator_xlsx import generuj_xlsx
@@ -189,6 +189,7 @@ def podglad(dane: dict) -> dict:
     if numer == NR_TYMCZASOWY:  # tylko podgląd - nic nie rezerwujemy
         numer = (rejestr.get(numeracja.PREFIKSY[stan.podmiot_realizujacy]) or {}).get("nastepny_wolny") or "?"
     ostrzezenia = _ostrzezenia(stan, ostrzezenie) + _uwagi_folderu(folder_roku, poprawiony_z)
+    ostrzezenia += ostrzezenia_wierszy(zlecenie)
     if zlecenie.pola.nazwa_kampanii != stan.nazwa_kampanii:
         ostrzezenia.append(
             f"Nazwa kampanii zmieniona na „{zlecenie.pola.nazwa_kampanii}” (było „{stan.nazwa_kampanii}”)."
@@ -290,6 +291,7 @@ def wystaw(dane: dict) -> dict:
         except (OSError, generator_wydawcy.BladSzablonuWydawcy, cennik.BladCennika) as err:
             ostrzezenia.append(f"Zlecenie wystawione, ale Dane Traffic / plik wydawcy się nie wygenerowały: {err}")
 
+    ostrzezenia += ostrzezenia_wierszy(zlecenie)
     return {
         "ok": True,
         "nr_zlecenia": stan.nr_zlecenia,

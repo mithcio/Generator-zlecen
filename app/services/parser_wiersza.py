@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from app.models.okres import Okres
+from app.services.przejsciowa import oblicz_przejsciowa
 
 KOLUMNY = [
     "nazwa_kampanii",
@@ -242,48 +243,33 @@ def wykryj_ostrzezenia(wiersze: list[dict], okresy: list[Okres]) -> list[str]:
     kampanię — nie blokują (mogą mieć uzasadnienie), tylko proszą o
     potwierdzenie zamiast po cichu przechodzić dalej:
 
-    - Kolumna "Przejściowa" (TAK/NIE) ze źródła nie zgadza się z faktyczną
-      liczbą okresów. Flaga jest przypisana do konkretnego miesiąca i mówi,
-      czy kampania przechodzi na KOLEJNY miesiąc - więc każdy wiersz poza
-      ostatnim (chronologicznie) powinien mieć TAK (skoro łączymy go z
-      następnym), a ostatni powinien mieć NIE (nic po nim nie kontynuujemy).
-      Odstępstwo w dowolną stronę - wiersz przed ostatnim oznaczony NIE, albo
-      ostatni oznaczony TAK (sugerujący brakujący kolejny wiersz) - jest
-      warte ostrzeżenia. Osobny przypadek: pojedynczy samotnie wklejony
-      wiersz oznaczony TAK.
+    - Kolumna "Przejściowa" (TAK/NIE) ze źródła nie zgadza się z regułą z
+      przejsciowa.oblicz_przejsciowa (ta sama, której używa eksport wiersza).
     - Przerwa dłuższa niż 1 dzień między końcem jednego okresu a początkiem
       kolejnego — zlecenie i tak pokaże cały zakres dat (MIN-MAX), więc
       przerwa byłaby niewidoczna na dokumencie.
     """
     ostrzezenia: list[str] = []
 
-    if len(okresy) > 1:
-        posortowane_wiersze = sorted(wiersze, key=lambda w: w["data_startu"])
-        ostatni_indeks = len(posortowane_wiersze) - 1
-        for i, w in enumerate(posortowane_wiersze):
-            oznaczenie = str(w.get("przejsciowa", "")).strip().upper()
-            czy_ostatni = i == ostatni_indeks
-            if not czy_ostatni and oznaczenie == "NIE":
-                ostrzezenia.append(
-                    f"Wiersz z okresem {_fmt(w['data_startu'])}–{_fmt(w['data_konca'])} "
-                    "jest oznaczony w źródle jako NIE przejściowy, ale łączysz go z "
-                    "kolejnym miesiącem tej samej kampanii."
-                )
-            elif czy_ostatni and oznaczenie == "TAK":
-                ostrzezenia.append(
-                    f"Ostatni wiersz (okres {_fmt(w['data_startu'])}–{_fmt(w['data_konca'])}) "
-                    "jest oznaczony w źródle jako przejściowy (TAK), czyli powinien się "
-                    "przechodzić dalej — sprawdź, czy nie brakuje kolejnego wiersza "
-                    "(kliknij „+ Dodaj wiersz”)."
-                )
-    elif len(wiersze) == 1:
-        w = wiersze[0]
-        if str(w.get("przejsciowa", "")).strip().upper() == "TAK":
+    posortowane_wiersze = sorted(wiersze, key=lambda w: w["data_startu"])
+    oczekiwane = oblicz_przejsciowa(
+        [Okres(w["data_startu"], w["data_konca"], 0) for w in posortowane_wiersze]
+    )
+    for w, ma_byc in zip(posortowane_wiersze, oczekiwane):
+        oznaczenie = str(w.get("przejsciowa", "")).strip().upper()
+        okres = f"{_fmt(w['data_startu'])}–{_fmt(w['data_konca'])}"
+        if ma_byc == "TAK" and oznaczenie == "NIE":
             ostrzezenia.append(
-                "Ten wiersz jest oznaczony w źródle jako przejściowy (TAK), ale "
-                "wkleiłeś/aś tylko jeden miesiąc — sprawdź, czy nie brakuje kolejnego "
-                "wiersza (kliknij „+ Dodaj wiersz”)."
+                f"Wiersz z okresem {okres} jest oznaczony w źródle jako NIE przejściowy, "
+                "ale łączysz go z kolejnym miesiącem tej samej kampanii."
             )
+        elif ma_byc == "NIE" and oznaczenie == "TAK":
+            co = (
+                "Ten wiersz jest oznaczony w źródle jako przejściowy (TAK), ale wkleiłeś/aś tylko jeden miesiąc"
+                if len(wiersze) == 1
+                else f"Ostatni wiersz (okres {okres}) jest oznaczony w źródle jako przejściowy (TAK)"
+            )
+            ostrzezenia.append(f"{co} — sprawdź, czy nie brakuje kolejnego wiersza (kliknij „+ Dodaj wiersz”).")
 
     posortowane = sorted(okresy, key=lambda o: o.data_startu)
     for poprzedni, nastepny in zip(posortowane, posortowane[1:]):

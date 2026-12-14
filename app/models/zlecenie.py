@@ -18,10 +18,6 @@ class Zlecenie:
     okresy: list[Okres] = field(default_factory=list)
 
     @property
-    def przejsciowa(self) -> bool:
-        return len(self.okresy) > 1
-
-    @property
     def budzet_total(self) -> float:
         return sum(o.budzet for o in self.okresy)
 

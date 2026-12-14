@@ -40,7 +40,7 @@ def test_jeden_okres_daje_jeden_wiersz_nie_przejsciowy():
     wiersze = tekst.splitlines()
     assert len(wiersze) == 1
     kolumny = wiersze[0].split("\t")
-    assert len(kolumny) == 16
+    assert len(kolumny) == 15
     assert kolumny[5] == "NIE"  # Przejściowa
 
 
@@ -52,48 +52,9 @@ def test_dwa_okresy_daja_dwa_wiersze_przejsciowe_posortowane_chronologicznie():
     zlecenie = _zlecenie(okresy=okresy)
     wiersze = zbuduj_wiersze_do_wklejenia(zlecenie, jezyk_excel="EN", uwagi_wspolne=False, klient_bezposredni_pole="agencja", prefiks_daty=False).splitlines()
     assert len(wiersze) == 2
-    assert all(w.split("\t")[5] == "TAK" for w in wiersze)
+    assert [w.split("\t")[5] for w in wiersze] == ["TAK", "NIE"]
     assert wiersze[0].split("\t")[13] == "28.07.2026"  # lipiec pierwszy mimo kolejnosci wejsciowej
     assert wiersze[1].split("\t")[13] == "01.08.2026"
-
-
-def test_formula_liczby_cpm_ma_mnoznik_tysiac_i_jest_niezalezna_od_wiersza():
-    zlecenie = _zlecenie(model_sprzedazy="CPM")
-    kolumny = zbuduj_wiersze_do_wklejenia(zlecenie, jezyk_excel="EN", uwagi_wspolne=False, klient_bezposredni_pole="agencja", prefiks_daty=False).split("\t")
-    formula = kolumny[-1]
-    assert formula.startswith("=")
-    assert "*1000" in formula
-    assert "ROW()" in formula
-    assert "K2" not in formula and "M2" not in formula  # nie odwoluje sie do konkretnego wiersza
-
-
-def test_formula_liczby_cpc_bez_mnoznika():
-    zlecenie = _zlecenie(model_sprzedazy="CPC", koszt_jednostkowy=2.0)
-    kolumny = zbuduj_wiersze_do_wklejenia(zlecenie, jezyk_excel="EN", uwagi_wspolne=False, klient_bezposredni_pole="agencja", prefiks_daty=False).split("\t")
-    assert "*1000" not in kolumny[-1]
-
-
-def test_ff_liczba_to_literalna_jedynka_bez_formuly():
-    zlecenie = _zlecenie(model_sprzedazy="FF", koszt_jednostkowy=0.0)
-    kolumny = zbuduj_wiersze_do_wklejenia(zlecenie, jezyk_excel="EN", uwagi_wspolne=False, klient_bezposredni_pole="agencja", prefiks_daty=False).split("\t")
-    assert kolumny[-1] == "1"
-
-
-def test_formula_liczby_pl_uzywa_polskich_nazw_funkcji_i_srednikow():
-    zlecenie = _zlecenie(model_sprzedazy="CPM")
-    kolumny = zbuduj_wiersze_do_wklejenia(zlecenie, jezyk_excel="PL", uwagi_wspolne=False, klient_bezposredni_pole="agencja", prefiks_daty=False).split("\t")
-    formula = kolumny[-1]
-    assert formula.startswith("=JEŻELI(")
-    assert "ADR.POŚR(" in formula
-    assert "WIERSZ()" in formula
-    assert ";" in formula
-    assert "IF(" not in formula and "INDIRECT(" not in formula and "ROW()" not in formula
-
-
-def test_formula_liczby_ff_jest_ta_sama_niezaleznie_od_jezyka():
-    zlecenie = _zlecenie(model_sprzedazy="FF", koszt_jednostkowy=0.0)
-    kolumny = zbuduj_wiersze_do_wklejenia(zlecenie, jezyk_excel="PL", uwagi_wspolne=False, klient_bezposredni_pole="agencja", prefiks_daty=False).split("\t")
-    assert kolumny[-1] == "1"
 
 
 def test_liczby_pl_uzywaja_przecinka_jako_separatora_dziesietnego():

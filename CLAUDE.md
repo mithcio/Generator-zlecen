@@ -52,6 +52,14 @@ Zawiera m.in. zakładkę Dane, do której odwołują się formuły w Kampania
 zewnętrzny link [1]Dane w Generator_zleceń_i_danych.xlsm. Do analizy po
 dostarczeniu.
 
+## Kolumna „Przejściowa” (reguła właściciela - nie zmieniać)
+Przejściowa = TAK tylko gdy ta sama kampania ma okres w późniejszym miesiącu;
+w ostatnim miesiącu i przy jednym miesiącu NIE. LEGO City Q1 (styczeń, luty,
+marzec) = TAK, TAK, NIE - nigdy „TAK dla wszystkich”. Jedyne źródło:
+`app/services/przejsciowa.py`, strażnik: `app/tests/test_przejsciowa.py`.
+Eksport wiersza to kolumny A-O; P to formuła pliku kampanii. Plików kampanii
+generator tylko czyta. Gdy reguła pliku jest niejasna, pytaj właściciela.
+
 ## Stos technologiczny (decyzja)
 Python + Flet — jeden kod, GUI na Windows i macOS. Na razie wersja
 lokalna, bez serwera, testowana solo. Bez płatnego podpisywania kodu
