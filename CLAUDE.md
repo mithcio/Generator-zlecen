@@ -59,6 +59,8 @@ marzec) = TAK, TAK, NIE - nigdy „TAK dla wszystkich”. Jedyne źródło:
 `app/services/przejsciowa.py`, strażnik: `app/tests/test_przejsciowa.py`.
 Kampania przez przełom roku: każdy wiersz trafia do pliku kampanii roku
 swojego okresu (grudzień 2026 do 2026, styczeń 2027 do 2027).
+Marta Urbańska ma tylko klientów bezpośrednich: klient w kolumnie Klient, DOM
+Mediowy pusty. Pusta lista w arkuszu Listy nie daje ostrzeżeń.
 Eksport wiersza to kolumny A-O; P to formuła pliku kampanii. Plików kampanii
 generator tylko czyta. Gdy reguła pliku jest niejasna, pytaj właściciela.
 

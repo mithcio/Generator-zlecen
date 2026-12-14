@@ -64,7 +64,7 @@ def sprawdz_wiersze(wiersze: list[tuple[int, str]], konto: str | None) -> list[s
                 ostrzezenia.append(f"Nie sprawdzono wiersza z listami pliku kampanii {rok}: {powod}.")
             continue
         for numer, (naglowek, tabela) in KOLUMNY_Z_LISTA.items():
-            if tabela not in listy:
+            if not listy.get(tabela):  # pusta lista = właściciel jej nie prowadzi
                 continue
             for wartosc in dict.fromkeys(k[numer].strip() for k in komorki):
                 if wartosc and wartosc not in listy[tabela]:

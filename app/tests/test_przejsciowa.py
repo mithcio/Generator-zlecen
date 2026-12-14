@@ -138,3 +138,20 @@ def test_wiersz_jest_sprawdzany_z_lista_pliku_swojego_roku(tmp_path, monkeypatch
     assert listy_kampanii.sprawdz_wiersze(
         [(2026, _wiersze(_zlecenie([grudzien], format_reklamowy="In-App"))[0])], "Igor Samul") == []
     assert ostrzezenia_wierszy(_zlecenie([grudzien, styczen])) == []
+
+
+def test_marta_ma_klienta_w_kolumnie_klient_i_pusty_dom_mediowy():
+    zlecenie = _zlecenie(
+        [STYCZEN], account_manager="Marta Urbańska", podmiot_realizujacy="Sp. z o.o.",
+        dom_mediowy="Klient Testowy", klient="Klient Testowy")
+    wiersz = zbuduj_wiersze_do_wklejenia(
+        zlecenie, jezyk_excel="PL", uwagi_wspolne=False,
+        klient_bezposredni_pole="agencja", prefiks_daty=False)
+    assert wiersz.split("\t")[1:3] == ["", "Klient Testowy"]
+
+
+def test_pusta_lista_nie_daje_ostrzezen(tmp_path, monkeypatch):
+    monkeypatch.setattr(listy_kampanii, "plik_kampanii", lambda konto, rok: tmp_path / "p.xlsx")
+    monkeypatch.setattr(listy_kampanii, "wczytaj_listy", lambda plik: {"tblDomyMediowe": set()})
+    wiersz = _wiersze(_zlecenie([STYCZEN]))[0]
+    assert listy_kampanii.sprawdz_wiersze([(2027, wiersz)], "Marta Urbańska") == []

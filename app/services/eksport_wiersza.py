@@ -21,6 +21,10 @@ from app.services.przejsciowa import oblicz_przejsciowa
 # to ustawienie "domyślny account manager" - tak jak w prośbie użytkownika.
 ACCOUNTY_Z_PREFIKSEM_DATY = {"Igor Samul"}
 
+# Accounty bez domów mediowych (sami klienci bezpośredni): klient idzie do
+# kolumny Klient, a DOM Mediowy zostaje pusty - niezależnie od ustawienia.
+ACCOUNTY_BEZ_DOMOW_MEDIOWYCH = {"Marta Urbańska"}
+
 _STARY_PREFIKS = re.compile(r"^\d{2}\.\d{4}_")  # "08.2026_" - dawna konwencja
 _NOWY_PREFIKS = re.compile(r"^\d{4}\.\d{2}_")
 
@@ -65,7 +69,7 @@ def _zbuduj_wiersz(
         # kampanii ją zapisać to kwestia osobistego przyzwyczajenia w zespole
         # (ustawienie "Klient bezpośredni w polu Agencja/Klient") - domyślnie
         # w Agencja (Dom Mediowy), jak dotychczas.
-        if klient_bezposredni_pole == "klient":
+        if klient_bezposredni_pole == "klient" or pola.account_manager in ACCOUNTY_BEZ_DOMOW_MEDIOWYCH:
             dom_mediowy, klient = "", pola.dom_mediowy
         else:
             dom_mediowy, klient = pola.dom_mediowy, ""
